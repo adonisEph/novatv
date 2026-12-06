@@ -1,0 +1,396 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:media_kit/media_kit.dart';
+import 'package:media_kit_video/media_kit_video.dart';
+
+import '../../core/data/catalog_repository.dart';
+import '../../core/models/content.dart';
+import '../../core/storage/database.dart';
+import '../../state/providers.dart';
+
+class PlayerArgs {
+  final StreamItem item;
+  final int accountId;
+  final String? overrideUrl; // episodes pass their own URL
+  final String? title;
+
+  const PlayerArgs({
+    required this.item,
+    required this.accountId,
+    this.overrideUrl,
+    this.title,
+  });
+}
+
+/// Playback screen.
+///
+/// The anti-WESOPRO contract:
+///  - a stream error NEVER ejects the user to the home screen
+///  - mpv already retries network hiccups internally, so we only step in
+///    when playback is genuinely stalled (no progress after an error)
+///  - for Xtream live channels, falls back between .m3u8 and .ts
+///  - VOD progress is saved so "continue watching" actually works
+class PlayerScreen extends ConsumerStatefulWidget {
+  final PlayerArgs args;
+  const PlayerScreen({super.key, required this.args});
+
+  @override
+  ConsumerState<PlayerScreen> createState() => _PlayerScreenState();
+}
+
+class _PlayerScreenState extends ConsumerState<PlayerScreen> {
+  late final Player _player;
+  late final VideoController _controller;
+
+  StreamSubscription<String>? _errorSub;
+  StreamSubscription<bool>? _playingSub;
+  Timer? _progressTimer;
+  Timer? _stallTimer;
+  Timer? _retryTimer;
+
+  int _retryCount = 0;
+  static const _maxRetries = 4;
+  String? _statusMessage;
+  bool _failed = false;
+  bool _usedTsFallback = false;
+  bool _stallCheckRunning = false;
+  Duration _resumePosition = Duration.zero;
+
+  bool get isLive => widget.args.item.type == ContentType.live;
+
+  @override
+  void initState() {
+    super.initState();
+    _player = Player();
+    _controller = VideoController(_player);
+    _configureMpv();
+    _setupPlayback();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+  }
+
+  /// mpv-level resilience tuning: generous cache and sane network timeouts
+  /// absorb the small hiccups that make other players stutter.
+  Future<void> _configureMpv() async {
+    try {
+      final platform = _player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('cache', 'yes');
+        await platform.setProperty('cache-secs', '10');
+        await platform.setProperty('network-timeout', '15');
+        await platform.setProperty('demuxer-max-bytes', '80MiB');
+        await platform.setProperty('demuxer-max-back-bytes', '30MiB');
+        if (isLive) {
+          // Live TV: prefer low latency over deep buffering.
+          await platform.setProperty('cache-secs', '5');
+          await platform.setProperty('hr-seek', 'no');
+        }
+      }
+    } catch (_) {
+      // best-effort tuning — never block playback on this
+    }
+  }
+
+  Future<void> _setupPlayback() async {
+    _errorSub = _player.stream.error.listen((error) {
+      if (!mounted || error.trim().isEmpty) return;
+      _onStreamError(error);
+    });
+
+    _playingSub = _player.stream.playing.listen((playing) {
+      // Playback resumed — clear transient status and refund retry budget.
+      if (playing && mounted && !_failed) {
+        setState(() => _statusMessage = null);
+        _retryCount = 0;
+      }
+    });
+
+    if (!isLive) {
+      final progress = await AppDatabase.progress(widget.args.accountId,
+          widget.args.item.type, widget.args.item.streamId);
+      if (progress != null &&
+          progress.fraction > 0.02 &&
+          progress.fraction < 0.95) {
+        _resumePosition = Duration(milliseconds: progress.positionMs);
+      }
+      _progressTimer = Timer.periodic(
+          const Duration(seconds: 10), (_) => _saveProgress());
+    }
+
+    await _openStream();
+  }
+
+  /// mpv reports errors for events it often recovers from by itself
+  /// (segment timeout, temporary EOF on live edges…). Before stepping in,
+  /// we give it a grace window and check whether playback progressed.
+  void _onStreamError(String error) {
+    if (_stallCheckRunning || _failed) return;
+    _stallCheckRunning = true;
+    final positionAtError = _player.state.position;
+    setState(() => _statusMessage = 'Perturbation réseau…');
+
+    _stallTimer?.cancel();
+    _stallTimer = Timer(const Duration(seconds: 6), () {
+      _stallCheckRunning = false;
+      if (!mounted || _failed) return;
+
+      final progressed =
+          _player.state.position > positionAtError + const Duration(seconds: 2);
+      final playing = _player.state.playing;
+
+      if (progressed && playing) {
+        // False alarm: mpv recovered on its own.
+        setState(() => _statusMessage = null);
+        return;
+      }
+      _scheduleReconnect();
+    });
+  }
+
+  String _currentUrl() {
+    if (widget.args.overrideUrl != null) return widget.args.overrideUrl!;
+    final account = ref.read(activeAccountProvider);
+    if (account == null) return '';
+    final repo = CatalogRepository(account);
+    final item = widget.args.item;
+    if (isLive &&
+        _usedTsFallback &&
+        account.type.name == 'xtream' &&
+        item.directUrl == null) {
+      return repo.xtream.liveUrl(item.streamId, extension: 'ts');
+    }
+    return repo.playableUrl(item);
+  }
+
+  Future<void> _openStream() async {
+    final url = _currentUrl();
+    if (url.isEmpty) return;
+    setState(() {
+      _statusMessage = _retryCount == 0
+          ? 'Connexion au flux…'
+          : 'Reconnexion (${_retryCount}/$_maxRetries)…';
+      _failed = false;
+    });
+    try {
+      await _player.open(Media(url), play: true);
+      if (_resumePosition > Duration.zero) {
+        await _player.seek(_resumePosition);
+        _resumePosition = Duration.zero;
+      }
+    } catch (_) {
+      _scheduleReconnect();
+    }
+  }
+
+  void _scheduleReconnect() {
+    if (_retryCount >= _maxRetries) {
+      setState(() {
+        _failed = true;
+        _statusMessage =
+            'Le flux ne répond pas après $_maxRetries tentatives.';
+      });
+      return;
+    }
+    _retryCount++;
+    setState(() =>
+        _statusMessage = 'Reconnexion (${_retryCount}/$_maxRetries)…');
+    _retryTimer?.cancel();
+    _retryTimer = Timer(Duration(seconds: 2 * _retryCount), () {
+      if (!mounted || _failed) return;
+      // On the 3rd failure of a live Xtream stream, try the TS variant —
+      // many panels serve one or the other badly.
+      if (isLive && _retryCount == 3 && !_usedTsFallback) {
+        _usedTsFallback = true;
+      }
+      _openStream();
+    });
+  }
+
+  Future<void> _saveProgress() async {
+    if (isLive || !mounted) return;
+    final position = _player.state.position;
+    final duration = _player.state.duration;
+    if (duration.inMilliseconds <= 0) return;
+    await AppDatabase.saveProgress(
+      widget.args.accountId,
+      WatchProgress(
+        type: widget.args.item.type,
+        streamId: widget.args.item.streamId,
+        positionMs: position.inMilliseconds,
+        durationMs: duration.inMilliseconds,
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  Future<void> _manualRetry() async {
+    setState(() {
+      _retryCount = 0;
+      _failed = false;
+    });
+    await _openStream();
+  }
+
+  @override
+  void dispose() {
+    _progressTimer?.cancel();
+    _stallTimer?.cancel();
+    _retryTimer?.cancel();
+    _errorSub?.cancel();
+    _playingSub?.cancel();
+    _saveProgress();
+    _player.dispose();
+    SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
+    super.dispose();
+  }
+
+  KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.select ||
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.mediaPlayPause) {
+      _player.playOrPause();
+      return KeyEventResult.handled;
+    }
+    if (!isLive) {
+      if (key == LogicalKeyboardKey.mediaFastForward ||
+          key == LogicalKeyboardKey.arrowRight) {
+        _player.seek(_player.state.position + const Duration(seconds: 10));
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.mediaRewind ||
+          key == LogicalKeyboardKey.arrowLeft) {
+        _player.seek(_player.state.position - const Duration(seconds: 10));
+        return KeyEventResult.handled;
+      }
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final title = widget.args.title ?? widget.args.item.name;
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Focus(
+        autofocus: true,
+        onKeyEvent: _handleTvKey,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            Video(
+              controller: _controller,
+              controls: isLive
+                  ? AdaptiveVideoControls
+                  : MaterialVideoControls,
+            ),
+            if (_statusMessage != null && !_failed)
+              Positioned(
+                top: 56,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.7),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                        const SizedBox(width: 8),
+                        Text(_statusMessage!,
+                            style: const TextStyle(fontSize: 12)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            if (_failed)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.all(24),
+                  margin: const EdgeInsets.all(32),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF171C24).withValues(alpha: 0.95),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Icon(Icons.error_outline,
+                          color: Colors.redAccent, size: 40),
+                      const SizedBox(height: 12),
+                      Text(_statusMessage ?? 'Erreur de lecture',
+                          textAlign: TextAlign.center),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'La chaîne peut être hors ligne côté fournisseur. '
+                        'Vous pouvez réessayer ou choisir un autre contenu.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 12, color: Colors.white54),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          OutlinedButton(
+                            onPressed: () => Navigator.of(context).pop(),
+                            child: const Text('Retour'),
+                          ),
+                          const SizedBox(width: 12),
+                          FilledButton.icon(
+                            onPressed: _manualRetry,
+                            icon: const Icon(Icons.refresh),
+                            label: const Text('Réessayer'),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back,
+                            color: Colors.white70),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white70, fontSize: 14),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

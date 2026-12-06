@@ -1,0 +1,12 @@
+name = "novatv-sync"
+main = "src/index.js"
+compatibility_date = "2025-11-01"
+
+# Create the database once with:
+#   wrangler d1 create novatv-sync
+# then paste the returned database_id below, and apply the schema:
+#   wrangler d1 execute novatv-sync --file=./schema.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "novatv-sync"
+database_id = "REPLACE_WITH_YOUR_DATABASE_ID"

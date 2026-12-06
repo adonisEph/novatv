@@ -1,0 +1,406 @@
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../models/account.dart';
+import '../models/content.dart';
+
+/// Local cache: accounts, catalog (categories + streams), EPG,
+/// favorites and watch progress.
+///
+/// The catalog is the reliability backbone of the app: once synced,
+/// browsing works instantly and offline — no spinner, no empty screens.
+class AppDatabase {
+  static const _version = 1;
+  static Database? _db;
+
+  static Future<Database> instance() async {
+    if (_db != null) return _db!;
+    final dir = await getApplicationDocumentsDirectory();
+    final path = p.join(dir.path, 'novatv.db');
+    _db = await openDatabase(
+      path,
+      version: _version,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE accounts(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            type TEXT NOT NULL,
+            server_url TEXT,
+            username TEXT,
+            password TEXT,
+            playlist_url TEXT,
+            epg_url TEXT,
+            created_at INTEGER NOT NULL
+          )''');
+        await db.execute('''
+          CREATE TABLE categories(
+            account_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            category_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            PRIMARY KEY(account_id, type, category_id)
+          )''');
+        await db.execute('''
+          CREATE TABLE streams(
+            account_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            stream_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            logo TEXT,
+            category_id TEXT,
+            direct_url TEXT,
+            container_ext TEXT,
+            rating REAL,
+            epg_channel_id TEXT,
+            PRIMARY KEY(account_id, type, stream_id)
+          )''');
+        await db.execute(
+            'CREATE INDEX idx_streams_name ON streams(account_id, type, name COLLATE NOCASE)');
+        await db.execute('''
+          CREATE TABLE epg(
+            account_id INTEGER NOT NULL,
+            channel_key TEXT NOT NULL,
+            start INTEGER NOT NULL,
+            stop INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            descr TEXT,
+            PRIMARY KEY(account_id, channel_key, start)
+          )''');
+        await db.execute(
+            'CREATE INDEX idx_epg_time ON epg(account_id, channel_key, start, stop)');
+        await db.execute('''
+          CREATE TABLE favorites(
+            account_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            stream_id TEXT NOT NULL,
+            added_at INTEGER NOT NULL,
+            PRIMARY KEY(account_id, type, stream_id)
+          )''');
+        await db.execute('''
+          CREATE TABLE progress(
+            account_id INTEGER NOT NULL,
+            type TEXT NOT NULL,
+            stream_id TEXT NOT NULL,
+            position_ms INTEGER NOT NULL,
+            duration_ms INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL,
+            PRIMARY KEY(account_id, type, stream_id)
+          )''');
+        await db.execute('''
+          CREATE TABLE meta(
+            key TEXT PRIMARY KEY,
+            value TEXT
+          )''');
+      },
+    );
+    return _db!;
+  }
+
+  // ---- Accounts ----------------------------------------------------------
+
+  static Future<int> insertAccount(Account account) async {
+    final db = await instance();
+    return db.insert('accounts', account.toMap());
+  }
+
+  static Future<List<Account>> accounts() async {
+    final db = await instance();
+    final rows = await db.query('accounts', orderBy: 'created_at');
+    return rows.map(Account.fromMap).toList();
+  }
+
+  static Future<void> deleteAccount(int id) async {
+    final db = await instance();
+    for (final table in [
+      'accounts',
+      'categories',
+      'streams',
+      'epg',
+      'favorites',
+      'progress'
+    ]) {
+      await db.delete(table,
+          where: table == 'accounts' ? 'id = ?' : 'account_id = ?',
+          whereArgs: [id]);
+    }
+  }
+
+  // ---- Catalog -----------------------------------------------------------
+
+  /// Replaces the whole catalog of an account atomically.
+  static Future<void> replaceCatalog(
+    int accountId,
+    List<Category> categories,
+    List<StreamItem> items,
+  ) async {
+    final db = await instance();
+    await db.transaction((txn) async {
+      await txn.delete('categories', where: 'account_id = ?', whereArgs: [accountId]);
+      await txn.delete('streams', where: 'account_id = ?', whereArgs: [accountId]);
+
+      var batch = txn.batch();
+      var count = 0;
+      Future<void> flush() async {
+        if (count > 0) {
+          await batch.commit(noResult: true);
+          batch = txn.batch();
+          count = 0;
+        }
+      }
+
+      for (final c in categories) {
+        batch.insert('categories', {
+          'account_id': accountId,
+          'type': c.type.name,
+          'category_id': c.id,
+          'name': c.name,
+        });
+        if (++count >= 500) await flush();
+      }
+      for (final item in items) {
+        batch.insert('streams', item.toMap(accountId));
+        if (++count >= 500) await flush();
+      }
+      await flush();
+    });
+    await setMeta('catalog_synced_$accountId',
+        DateTime.now().millisecondsSinceEpoch.toString());
+  }
+
+  static Future<List<Category>> categories(
+      int accountId, ContentType type) async {
+    final db = await instance();
+    final rows = await db.query('categories',
+        where: 'account_id = ? AND type = ?',
+        whereArgs: [accountId, type.name],
+        orderBy: 'name COLLATE NOCASE');
+    return [
+      for (final r in rows)
+        Category(
+          id: r['category_id'] as String,
+          name: r['name'] as String,
+          type: type,
+        ),
+    ];
+  }
+
+  static Future<List<StreamItem>> streams(
+    int accountId,
+    ContentType type, {
+    String? categoryId,
+    String? search,
+    int limit = 500,
+    int offset = 0,
+  }) async {
+    final db = await instance();
+    final where = StringBuffer('account_id = ? AND type = ?');
+    final args = <Object?>[accountId, type.name];
+    if (categoryId != null) {
+      where.write(' AND category_id = ?');
+      args.add(categoryId);
+    }
+    if (search != null && search.trim().isNotEmpty) {
+      where.write(' AND name LIKE ?');
+      args.add('%${search.trim()}%');
+    }
+    final rows = await db.query('streams',
+        where: where.toString(),
+        whereArgs: args,
+        orderBy: 'name COLLATE NOCASE',
+        limit: limit,
+        offset: offset);
+    return rows.map(StreamItem.fromMap).toList();
+  }
+
+  static Future<int> streamCount(int accountId, ContentType type) async {
+    final db = await instance();
+    final r = await db.rawQuery(
+        'SELECT COUNT(*) AS c FROM streams WHERE account_id = ? AND type = ?',
+        [accountId, type.name]);
+    return (r.first['c'] as int?) ?? 0;
+  }
+
+  // ---- EPG ---------------------------------------------------------------
+
+  static Future<void> replaceEpg(
+      int accountId, List<EpgProgram> programs) async {
+    final db = await instance();
+    await db.transaction((txn) async {
+      await txn.delete('epg', where: 'account_id = ?', whereArgs: [accountId]);
+      var batch = txn.batch();
+      var count = 0;
+      for (final p in programs) {
+        batch.insert('epg', {
+          'account_id': accountId,
+          'channel_key': p.channelKey,
+          'start': p.start.millisecondsSinceEpoch,
+          'stop': p.stop.millisecondsSinceEpoch,
+          'title': p.title,
+          'descr': p.description,
+        });
+        if (++count >= 500) {
+          await batch.commit(noResult: true);
+          batch = txn.batch();
+          count = 0;
+        }
+      }
+      if (count > 0) await batch.commit(noResult: true);
+    });
+  }
+
+  static Future<List<EpgProgram>> epgForChannel(
+      int accountId, String channelKey,
+      {DateTime? from, DateTime? to}) async {
+    final db = await instance();
+    final now = DateTime.now();
+    final start = from ?? now.subtract(const Duration(hours: 4));
+    final end = to ?? now.add(const Duration(hours: 12));
+    final rows = await db.query('epg',
+        where:
+            'account_id = ? AND channel_key = ? AND stop >= ? AND start <= ?',
+        whereArgs: [
+          accountId,
+          channelKey,
+          start.millisecondsSinceEpoch,
+          end.millisecondsSinceEpoch,
+        ],
+        orderBy: 'start');
+    return [
+      for (final r in rows)
+        EpgProgram(
+          channelKey: channelKey,
+          start:
+              DateTime.fromMillisecondsSinceEpoch(r['start'] as int),
+          stop: DateTime.fromMillisecondsSinceEpoch(r['stop'] as int),
+          title: r['title'] as String,
+          description: r['descr'] as String?,
+        ),
+    ];
+  }
+
+  static Future<EpgProgram?> currentProgram(
+      int accountId, String channelKey) async {
+    final db = await instance();
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final rows = await db.query('epg',
+        where:
+            'account_id = ? AND channel_key = ? AND start <= ? AND stop > ?',
+        whereArgs: [accountId, channelKey, now, now],
+        orderBy: 'start DESC',
+        limit: 1);
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return EpgProgram(
+      channelKey: channelKey,
+      start: DateTime.fromMillisecondsSinceEpoch(r['start'] as int),
+      stop: DateTime.fromMillisecondsSinceEpoch(r['stop'] as int),
+      title: r['title'] as String,
+      description: r['descr'] as String?,
+    );
+  }
+
+  // ---- Favorites ---------------------------------------------------------
+
+  static Future<Set<String>> favoriteIds(
+      int accountId, ContentType type) async {
+    final db = await instance();
+    final rows = await db.query('favorites',
+        columns: ['stream_id'],
+        where: 'account_id = ? AND type = ?',
+        whereArgs: [accountId, type.name]);
+    return rows.map((r) => r['stream_id'] as String).toSet();
+  }
+
+  static Future<bool> toggleFavorite(
+      int accountId, ContentType type, String streamId) async {
+    final db = await instance();
+    final exists = await db.query('favorites',
+        where: 'account_id = ? AND type = ? AND stream_id = ?',
+        whereArgs: [accountId, type.name, streamId]);
+    if (exists.isNotEmpty) {
+      await db.delete('favorites',
+          where: 'account_id = ? AND type = ? AND stream_id = ?',
+          whereArgs: [accountId, type.name, streamId]);
+      return false;
+    }
+    await db.insert('favorites', {
+      'account_id': accountId,
+      'type': type.name,
+      'stream_id': streamId,
+      'added_at': DateTime.now().millisecondsSinceEpoch,
+    });
+    return true;
+  }
+
+  // ---- Watch progress ----------------------------------------------------
+
+  static Future<void> saveProgress(int accountId, WatchProgress p) async {
+    final db = await instance();
+    await db.insert(
+        'progress',
+        {
+          'account_id': accountId,
+          'type': p.type.name,
+          'stream_id': p.streamId,
+          'position_ms': p.positionMs,
+          'duration_ms': p.durationMs,
+          'updated_at': p.updatedAt.millisecondsSinceEpoch,
+        },
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<WatchProgress?> progress(
+      int accountId, ContentType type, String streamId) async {
+    final db = await instance();
+    final rows = await db.query('progress',
+        where: 'account_id = ? AND type = ? AND stream_id = ?',
+        whereArgs: [accountId, type.name, streamId]);
+    if (rows.isEmpty) return null;
+    final r = rows.first;
+    return WatchProgress(
+      type: type,
+      streamId: streamId,
+      positionMs: r['position_ms'] as int,
+      durationMs: r['duration_ms'] as int,
+      updatedAt: DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),
+    );
+  }
+
+  static Future<List<WatchProgress>> continueWatching(int accountId,
+      {int limit = 20}) async {
+    final db = await instance();
+    final rows = await db.query('progress',
+        where: 'account_id = ?',
+        whereArgs: [accountId],
+        orderBy: 'updated_at DESC',
+        limit: limit);
+    return [
+      for (final r in rows)
+        WatchProgress(
+          type: ContentType.values.byName(r['type'] as String),
+          streamId: r['stream_id'] as String,
+          positionMs: r['position_ms'] as int,
+          durationMs: r['duration_ms'] as int,
+          updatedAt:
+              DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),
+        ),
+    ];
+  }
+
+  // ---- Meta ---------------------------------------------------------------
+
+  static Future<void> setMeta(String key, String value) async {
+    final db = await instance();
+    await db.insert('meta', {'key': key, 'value': value},
+        conflictAlgorithm: ConflictAlgorithm.replace);
+  }
+
+  static Future<String?> meta(String key) async {
+    final db = await instance();
+    final rows =
+        await db.query('meta', where: 'key = ?', whereArgs: [key]);
+    return rows.isEmpty ? null : rows.first['value'] as String?;
+  }
+}

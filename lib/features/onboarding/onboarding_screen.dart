@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/input/tv_text_field.dart';
 import '../../core/models/account.dart';
 import '../../core/xtream/xtream_client.dart';
 import '../../state/providers.dart';
@@ -192,7 +193,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   key: _formKey,
                   child: Column(
                     children: [
-                      TextFormField(
+                      TvTextField(
                         controller: _nameCtrl,
                         decoration: const InputDecoration(
                           labelText: 'Nom du profil (optionnel)',
@@ -202,7 +203,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       ),
                       const SizedBox(height: 16),
                       if (_type == AccountType.xtream) ...[
-                        TextFormField(
+                        TvTextField(
                           controller: _serverCtrl,
                           keyboardType: TextInputType.url,
                           decoration: const InputDecoration(
@@ -223,7 +224,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        TextFormField(
+                        TvTextField(
                           controller: _userCtrl,
                           decoration: const InputDecoration(
                             labelText: 'Nom d\'utilisateur',
@@ -235,7 +236,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                                   : null,
                         ),
                         const SizedBox(height: 16),
-                        TextFormField(
+                        TvTextField(
                           controller: _passCtrl,
                           obscureText: true,
                           decoration: const InputDecoration(
@@ -246,7 +247,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                               v == null || v.isEmpty ? 'Requis' : null,
                         ),
                       ] else ...[
-                        TextFormField(
+                        TvTextField(
                           controller: _playlistCtrl,
                           keyboardType: TextInputType.url,
                           decoration: const InputDecoration(
@@ -267,7 +268,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                           },
                         ),
                         const SizedBox(height: 16),
-                        TextFormField(
+                        TvTextField(
                           controller: _epgCtrl,
                           keyboardType: TextInputType.url,
                           decoration: const InputDecoration(

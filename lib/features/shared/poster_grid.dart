@@ -2,6 +2,7 @@ import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/input/tv_text_field.dart';
 import '../../core/models/content.dart';
 import '../../core/storage/database.dart';
 import '../../state/providers.dart';
@@ -59,7 +60,7 @@ class _PosterBrowserState extends ConsumerState<PosterBrowser> {
     return Scaffold(
       appBar: AppBar(
         title: _searching
-            ? TextField(
+            ? TvTextField(
                 controller: _searchCtrl,
                 autofocus: true,
                 decoration: InputDecoration(

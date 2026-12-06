@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
+import 'core/input/dpad_text_field_escape.dart';
 import 'features/home/home_shell.dart';
 import 'features/live/live_screen.dart';
 import 'features/movies/movies_screen.dart';
@@ -47,8 +49,25 @@ final appRouter = GoRouter(
   ],
 );
 
-class NovaTvApp extends StatelessWidget {
+class NovaTvApp extends StatefulWidget {
   const NovaTvApp({super.key});
+
+  @override
+  State<NovaTvApp> createState() => _NovaTvAppState();
+}
+
+class _NovaTvAppState extends State<NovaTvApp> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(dpadTextFieldEscapeHandler);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(dpadTextFieldEscapeHandler);
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +82,11 @@ class NovaTvApp extends StatelessWidget {
           brightness: Brightness.dark,
         ),
         scaffoldBackgroundColor: const Color(0xFF0E1116),
+        // TV-critical: the default focus indication is a whisper-quiet
+        // overlay that is invisible from a couch. Every focused control
+        // must be *obvious* — this is the difference between an app that
+        // works with a remote and one that feels broken.
+        focusColor: const Color(0xFF4C8DFF).withValues(alpha: 0.30),
         cardTheme: const CardThemeData(
           color: Color(0xFF171C24),
           clipBehavior: Clip.antiAlias,

@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../core/input/tv_text_field.dart';
 import '../../core/sync/sync_client.dart';
 import '../../state/providers.dart';
 
@@ -252,25 +253,22 @@ class _SyncSettingsSectionState extends ConsumerState<SyncSettingsSection> {
                 style: TextStyle(fontSize: 13, color: Colors.white70),
               ),
               const SizedBox(height: 12),
-              TextField(
+              TvTextField(
                 controller: keyController,
                 decoration: const InputDecoration(
                   labelText: 'Clé de famille',
                   hintText: 'Collez ou tapez la clé',
                 ),
-                autocorrect: false,
               ),
             ],
             const SizedBox(height: 12),
-            TextField(
+            TvTextField(
               controller: urlController,
+              keyboardType: TextInputType.url,
               decoration: const InputDecoration(
                 labelText: 'Serveur de sync',
                 helperText: 'Ne modifier que si vous auto-hébergez',
               ),
-              autocorrect: false,
-              keyboardType: TextInputType.url,
-              style: const TextStyle(fontSize: 13),
             ),
           ],
         ),

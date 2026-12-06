@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../core/input/tv_text_field.dart';
 import '../../core/models/content.dart';
 import '../../core/storage/database.dart';
 import '../../state/providers.dart';
@@ -69,7 +70,7 @@ class _LiveScreenState extends ConsumerState<LiveScreen> {
     return Scaffold(
       appBar: AppBar(
         title: _searching
-            ? TextField(
+            ? TvTextField(
                 controller: _searchCtrl,
                 autofocus: true,
                 decoration: const InputDecoration(

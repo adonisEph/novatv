@@ -1,12 +1,12 @@
-name = "novatv-sync"
+name = "leo-iptv-sync"
 main = "src/index.js"
 compatibility_date = "2025-11-01"
 
-# Create the database once with:
-#   wrangler d1 create novatv-sync
-# then paste the returned database_id below, and apply the schema:
-#   wrangler d1 execute novatv-sync --file=./schema.sql
+# Database created with:
+#   wrangler d1 create leo-iptv-sync
+# Schema applied with:
+#   wrangler d1 execute leo-iptv-sync --remote --file=./schema.sql
 [[d1_databases]]
 binding = "DB"
-database_name = "novatv-sync"
-database_id = "REPLACE_WITH_YOUR_DATABASE_ID"
+database_name = "leo-iptv-sync"
+database_id = "4dd30b59-7d70-435e-88a0-162c747a31b5"

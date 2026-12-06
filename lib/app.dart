@@ -11,6 +11,23 @@ import 'features/player/player_screen.dart';
 import 'features/series/series_screen.dart';
 import 'features/settings/settings_screen.dart';
 
+/// Strong, couch-visible state overlay for every button type — see the
+/// TV-critical note in the theme below.
+final _tvButtonStyle = ButtonStyle(
+  overlayColor: WidgetStateProperty.resolveWith((states) {
+    if (states.contains(WidgetState.focused)) {
+      return const Color(0xFF4C8DFF).withValues(alpha: 0.45);
+    }
+    if (states.contains(WidgetState.pressed)) {
+      return const Color(0xFF4C8DFF).withValues(alpha: 0.25);
+    }
+    if (states.contains(WidgetState.hovered)) {
+      return Colors.white.withValues(alpha: 0.08);
+    }
+    return null;
+  }),
+);
+
 final appRouter = GoRouter(
   initialLocation: '/home',
   routes: [
@@ -87,6 +104,10 @@ class _NovaTvAppState extends State<NovaTvApp> {
         // must be *obvious* — this is the difference between an app that
         // works with a remote and one that feels broken.
         focusColor: const Color(0xFF4C8DFF).withValues(alpha: 0.30),
+        filledButtonTheme: FilledButtonThemeData(style: _tvButtonStyle),
+        outlinedButtonTheme: OutlinedButtonThemeData(style: _tvButtonStyle),
+        textButtonTheme: TextButtonThemeData(style: _tvButtonStyle),
+        elevatedButtonTheme: ElevatedButtonThemeData(style: _tvButtonStyle),
         cardTheme: const CardThemeData(
           color: Color(0xFF171C24),
           clipBehavior: Clip.antiAlias,

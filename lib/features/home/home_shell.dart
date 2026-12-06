@@ -40,32 +40,53 @@ class HomeShell extends ConsumerWidget {
         }
         final location = GoRouterState.of(context).uri.path;
         final index = _indexOf(location);
+        final wide = MediaQuery.sizeOf(context).width >= 840;
+
+        const destinations = [
+          (icon: Icons.live_tv_outlined, selected: Icons.live_tv, label: 'TV en direct'),
+          (icon: Icons.movie_outlined, selected: Icons.movie, label: 'Films'),
+          (icon: Icons.video_library_outlined, selected: Icons.video_library, label: 'Séries'),
+          (icon: Icons.settings_outlined, selected: Icons.settings, label: 'Réglages'),
+        ];
+
+        if (wide) {
+          // TV / tablet: side rail — reachable with the D-pad from the
+          // left edge, the standard Android TV navigation pattern.
+          return Scaffold(
+            body: Row(
+              children: [
+                NavigationRail(
+                  selectedIndex: index,
+                  onDestinationSelected: (i) => context.go(_tabs[i]),
+                  labelType: NavigationRailLabelType.all,
+                  destinations: [
+                    for (final d in destinations)
+                      NavigationRailDestination(
+                        icon: Icon(d.icon),
+                        selectedIcon: Icon(d.selected),
+                        label: Text(d.label),
+                      ),
+                  ],
+                ),
+                const VerticalDivider(width: 1),
+                Expanded(child: child),
+              ],
+            ),
+          );
+        }
+
         return Scaffold(
           body: child,
           bottomNavigationBar: NavigationBar(
             selectedIndex: index,
             onDestinationSelected: (i) => context.go(_tabs[i]),
-            destinations: const [
-              NavigationDestination(
-                icon: Icon(Icons.live_tv_outlined),
-                selectedIcon: Icon(Icons.live_tv),
-                label: 'TV en direct',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.movie_outlined),
-                selectedIcon: Icon(Icons.movie),
-                label: 'Films',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.video_library_outlined),
-                selectedIcon: Icon(Icons.video_library),
-                label: 'Séries',
-              ),
-              NavigationDestination(
-                icon: Icon(Icons.settings_outlined),
-                selectedIcon: Icon(Icons.settings),
-                label: 'Réglages',
-              ),
+            destinations: [
+              for (final d in destinations)
+                NavigationDestination(
+                  icon: Icon(d.icon),
+                  selectedIcon: Icon(d.selected),
+                  label: d.label,
+                ),
             ],
           ),
         );

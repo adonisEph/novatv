@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../state/providers.dart';
+import 'sync_settings_section.dart';
 
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
@@ -152,6 +153,8 @@ class SettingsScreen extends ConsumerWidget {
               label: const Text('Resynchroniser le catalogue'),
             ),
           ],
+          const SizedBox(height: 24),
+          const SyncSettingsSection(),
           const SizedBox(height: 24),
           Text('À propos', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),

@@ -213,16 +213,15 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final position = _player.state.position;
     final duration = _player.state.duration;
     if (duration.inMilliseconds <= 0) return;
-    await AppDatabase.saveProgress(
-      widget.args.accountId,
-      WatchProgress(
-        type: widget.args.item.type,
-        streamId: widget.args.item.streamId,
-        positionMs: position.inMilliseconds,
-        durationMs: duration.inMilliseconds,
-        updatedAt: DateTime.now(),
-      ),
+    final progress = WatchProgress(
+      type: widget.args.item.type,
+      streamId: widget.args.item.streamId,
+      positionMs: position.inMilliseconds,
+      durationMs: duration.inMilliseconds,
+      updatedAt: DateTime.now(),
     );
+    await AppDatabase.saveProgress(widget.args.accountId, progress);
+    pushProgressIfSynced(widget.args.accountId, progress);
   }
 
   Future<void> _manualRetry() async {

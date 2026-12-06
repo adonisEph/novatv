@@ -5,6 +5,7 @@ import '../core/data/catalog_repository.dart';
 import '../core/models/account.dart';
 import '../core/models/content.dart';
 import '../core/storage/database.dart';
+import '../core/sync/sync_client.dart';
 
 // ---- Accounts ------------------------------------------------------------
 
@@ -177,3 +178,136 @@ final continueWatchingProvider =
     FutureProvider.autoDispose.family<List<WatchProgress>, int>((ref, accountId) async {
   return AppDatabase.continueWatching(accountId);
 });
+
+// ---- Family sync (Cloudflare worker) --------------------------------------
+
+/// UI-facing state of the optional family sync.
+class FamilySyncState {
+  final bool enabled;
+  final String? familyKey;
+  final String? workerUrl;
+  final bool busy;
+  final String? error;
+
+  const FamilySyncState({
+    this.enabled = false,
+    this.familyKey,
+    this.workerUrl,
+    this.busy = false,
+    this.error,
+  });
+}
+
+final familySyncProvider =
+    NotifierProvider<FamilySyncNotifier, FamilySyncState>(
+        FamilySyncNotifier.new);
+
+class FamilySyncNotifier extends Notifier<FamilySyncState> {
+  @override
+  FamilySyncState build() {
+    _restore();
+    return const FamilySyncState();
+  }
+
+  Future<void> _restore() async {
+    final key = await SyncClient.familyKey();
+    final url = await SyncClient.workerUrl();
+    if (key != null && url != null) {
+      state = FamilySyncState(enabled: true, familyKey: key, workerUrl: url);
+    }
+  }
+
+  /// Creates a brand-new family on the worker and joins it.
+  Future<bool> createFamily(String workerUrl) async {
+    state = FamilySyncState(busy: true);
+    try {
+      final client = SyncClient(workerUrl);
+      final key = await client.createFamily();
+      await SyncClient.configure(workerUrl, key);
+      state = FamilySyncState(enabled: true, familyKey: key, workerUrl: workerUrl);
+      _initialSync();
+      return true;
+    } catch (e) {
+      state = FamilySyncState(error: _friendly(e));
+      return false;
+    }
+  }
+
+  /// Joins an existing family with a key shared by another device.
+  Future<bool> joinFamily(String workerUrl, String key) async {
+    state = FamilySyncState(busy: true);
+    try {
+      final client = SyncClient(workerUrl);
+      if (!await client.validateFamily(key)) {
+        state = const FamilySyncState(
+            error: 'Clé inconnue — vérifiez-la sur l\'autre appareil.');
+        return false;
+      }
+      await SyncClient.configure(workerUrl, key);
+      state = FamilySyncState(enabled: true, familyKey: key, workerUrl: workerUrl);
+      _initialSync();
+      return true;
+    } catch (e) {
+      state = FamilySyncState(error: _friendly(e));
+      return false;
+    }
+  }
+
+  Future<void> disable() async {
+    await SyncClient.disable();
+    state = const FamilySyncState();
+  }
+
+  /// Full bidirectional sync for the active account.
+  Future<(int, int)?> syncNow() async {
+    final client = await SyncClient.instance();
+    final account = ref.read(activeAccountProvider);
+    if (client == null || account == null) return null;
+    final result = await client.syncNow(account);
+    ref.invalidate(favoritesProvider);
+    ref.invalidate(continueWatchingProvider);
+    return result;
+  }
+
+  Future<void> _initialSync() async {
+    try {
+      await syncNow();
+    } catch (_) {}
+  }
+
+  String _friendly(Object e) {
+    final msg = e.toString();
+    if (msg.contains('SocketException') || msg.contains('connection')) {
+      return 'Worker injoignable — vérifiez l\'URL et votre connexion.';
+    }
+    return 'Erreur de synchronisation.';
+  }
+}
+
+/// Pushes a favorite change to the family worker if sync is enabled.
+/// Never blocks or throws — sync is best-effort, local state is truth.
+Future<void> pushFavoriteIfSynced(
+    int accountId, ContentType type, String streamId, bool added) async {
+  final client = await SyncClient.instance();
+  if (client == null) return;
+  final account = await _accountById(accountId);
+  if (account == null) return;
+  client.pushFavorite(account, type, streamId, added);
+}
+
+/// Pushes watch progress to the family worker if sync is enabled.
+Future<void> pushProgressIfSynced(int accountId, WatchProgress p) async {
+  final client = await SyncClient.instance();
+  if (client == null) return;
+  final account = await _accountById(accountId);
+  if (account == null) return;
+  client.pushProgress(account, p);
+}
+
+Future<Account?> _accountById(int id) async {
+  final accounts = await AppDatabase.accounts();
+  for (final a in accounts) {
+    if (a.id == id) return a;
+  }
+  return null;
+}

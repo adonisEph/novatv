@@ -274,7 +274,57 @@ class _ChannelListView extends ConsumerWidget {
       itemBuilder: (context, index) {
         final item = visible[index];
         final isFav = favIds.contains(item.streamId);
-        return ListTile(
+        return _ChannelTile(
+          item: item,
+          accountId: accountId,
+          isFavorite: isFav,
+        );
+      },
+    );
+  }
+}
+
+/// Channel row with strong TV focus feedback (border + background flash).
+class _ChannelTile extends StatefulWidget {
+  final StreamItem item;
+  final int accountId;
+  final bool isFavorite;
+
+  const _ChannelTile({
+    required this.item,
+    required this.accountId,
+    required this.isFavorite,
+  });
+
+  @override
+  State<_ChannelTile> createState() => _ChannelTileState();
+}
+
+class _ChannelTileState extends State<_ChannelTile> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final item = widget.item;
+    final isFav = widget.isFavorite;
+    final accountId = widget.accountId;
+    return Container(
+      decoration: BoxDecoration(
+        border: Border(
+          left: BorderSide(
+            color: _focused ? scheme.primary : Colors.transparent,
+            width: 4,
+          ),
+        ),
+        color: _focused
+            ? scheme.primary.withValues(alpha: 0.18)
+            : Colors.transparent,
+      ),
+      child: Consumer(
+        builder: (context, ref, _) => ListTile(
+          focusColor: Colors.transparent,
+          onFocusChange: (f) => setState(() => _focused = f),
           leading: SizedBox(
             width: 48,
             height: 32,
@@ -296,8 +346,10 @@ class _ChannelListView extends ConsumerWidget {
             icon: Icon(isFav ? Icons.star : Icons.star_border,
                 color: isFav ? Colors.amber : Colors.white38, size: 20),
             onPressed: () async {
-              await AppDatabase.toggleFavorite(
+              final added = await AppDatabase.toggleFavorite(
                   accountId, ContentType.live, item.streamId);
+              pushFavoriteIfSynced(
+                  accountId, ContentType.live, item.streamId, added);
               ref.invalidate(favoritesProvider(
                   (accountId: accountId, type: ContentType.live)));
             },
@@ -306,8 +358,8 @@ class _ChannelListView extends ConsumerWidget {
             context.push('/player',
                 extra: PlayerArgs(item: item, accountId: accountId));
           },
-        );
-      },
+        ),
+      ),
     );
   }
 }

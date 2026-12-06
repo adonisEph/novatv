@@ -52,7 +52,7 @@ class M3uParser {
       } else if (line.startsWith('#EXTGRP:')) {
         final group = line.substring(8).trim();
         pendingAttrs ??= {};
-        pendingAttrs!['group-title'] = pendingAttrs!['group-title'] ?? group;
+        pendingAttrs['group-title'] = pendingAttrs['group-title'] ?? group;
       } else if (line.startsWith('#')) {
         // other directive — ignore
         continue;

@@ -171,8 +171,10 @@ class _PosterBrowserState extends ConsumerState<PosterBrowser> {
                       isFavorite: favIds.contains(item.streamId),
                       onTap: () => widget.onOpen(item),
                       onToggleFavorite: () async {
-                        await AppDatabase.toggleFavorite(
+                        final added = await AppDatabase.toggleFavorite(
                             accountId, widget.type, item.streamId);
+                        pushFavoriteIfSynced(
+                            accountId, widget.type, item.streamId, added);
                         ref.invalidate(favoritesProvider((
                           accountId: accountId,
                           type: widget.type,
@@ -206,7 +208,7 @@ class _PosterBrowserState extends ConsumerState<PosterBrowser> {
   }
 }
 
-class _PosterCard extends StatelessWidget {
+class _PosterCard extends StatefulWidget {
   final StreamItem item;
   final bool isFavorite;
   final VoidCallback onTap;
@@ -220,10 +222,27 @@ class _PosterCard extends StatelessWidget {
   });
 
   @override
+  State<_PosterCard> createState() => _PosterCardState();
+}
+
+class _PosterCardState extends State<_PosterCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
     return Card(
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: _focused ? scheme.primary : Colors.transparent,
+          width: 3,
+        ),
+      ),
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
+        onFocusChange: (f) => setState(() => _focused = f),
+        focusColor: scheme.primary.withValues(alpha: 0.25),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -231,9 +250,10 @@ class _PosterCard extends StatelessWidget {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  if (item.logoUrl != null && item.logoUrl!.isNotEmpty)
+                  if (widget.item.logoUrl != null &&
+                      widget.item.logoUrl!.isNotEmpty)
                     CachedNetworkImage(
-                      imageUrl: item.logoUrl!,
+                      imageUrl: widget.item.logoUrl!,
                       fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const _PosterFallback(),
                       placeholder: (_, __) => const _PosterFallback(),
@@ -244,13 +264,15 @@ class _PosterCard extends StatelessWidget {
                     top: 2,
                     right: 2,
                     child: InkWell(
-                      onTap: onToggleFavorite,
+                      onTap: widget.onToggleFavorite,
                       child: Padding(
                         padding: const EdgeInsets.all(4),
                         child: Icon(
-                          isFavorite ? Icons.star : Icons.star_border,
+                          widget.isFavorite
+                              ? Icons.star
+                              : Icons.star_border,
                           size: 18,
-                          color: isFavorite
+                          color: widget.isFavorite
                               ? Colors.amber
                               : Colors.white54,
                         ),
@@ -263,7 +285,7 @@ class _PosterCard extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.all(6),
               child: Text(
-                item.name,
+                widget.item.name,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontSize: 12),

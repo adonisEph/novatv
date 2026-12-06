@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ffi';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -36,6 +38,7 @@ class DiagnosticBootstrap extends StatefulWidget {
 
 class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
   bool _ready = false;
+  String? _running;
 
   @override
   void initState() {
@@ -45,51 +48,33 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
           isError: true);
       _refresh();
     };
-    unawaited(_runDiagnostics());
+    final d = Platform.operatingSystemVersion;
+    DiagnosticLog.add('Menu de diagnostic prêt. OS: $d');
+    DiagnosticLog.add('Choisis un test avec la télécommande.');
   }
 
   void _refresh() {
     if (mounted) setState(() {});
   }
 
-  Future<void> _step(String label, FutureOr<void> Function() action) async {
-    DiagnosticLog.add('▶ $label…');
+  /// Affiche le statut, force la présentation d'une frame, puis exécute.
+  /// Si l'app meurt pendant l'action, la ligne visible désigne le coupable.
+  Future<void> _runTest(String label, FutureOr<void> Function() action) async {
+    setState(() => _running = label);
+    DiagnosticLog.add('▶ TEST: $label — en cours…');
     _refresh();
+    // Laisse le temps à plusieurs frames d'être présentées à l'écran.
+    await Future<void>.delayed(const Duration(milliseconds: 600));
     try {
       await action();
-      DiagnosticLog.add('✔ $label OK');
+      DiagnosticLog.add('✔ $label : OK');
     } catch (e, st) {
       DiagnosticLog.add('✘ ÉCHEC $label : $e', isError: true);
-      DiagnosticLog.add(st.toString().split('\n').take(4).join('\n'),
+      DiagnosticLog.add(st.toString().split('\n').take(3).join('\n'),
           isError: true);
     }
+    if (mounted) setState(() => _running = null);
     _refresh();
-  }
-
-  Future<void> _runDiagnostics() async {
-    await _step('Initialisation Flutter', () {
-      WidgetsFlutterBinding.ensureInitialized();
-    });
-    await _step('Initialisation MediaKit', () {
-      MediaKit.ensureInitialized();
-    });
-    await _step('Chargement libmpv (moteur vidéo)', () async {
-      final player = Player();
-      await Future<void>.delayed(const Duration(milliseconds: 800));
-      await player.dispose();
-    });
-    await _step('Ouverture base de données', () async {
-      await AppDatabase.instance();
-    });
-    if (DiagnosticLog.errors.isEmpty) {
-      DiagnosticLog.add('▶ Démarrage de Léo IPTV…');
-      _refresh();
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (mounted) setState(() => _ready = true);
-    } else {
-      DiagnosticLog.add('⛔ Arrêt volontaire : erreurs ci-dessus.');
-      _refresh();
-    }
   }
 
   @override
@@ -97,43 +82,105 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
     if (_ready) {
       return const ProviderScope(child: NovaTvApp());
     }
+    final tests = <String, FutureOr<void> Function()>{
+      '1. Base de données SQLite': () async {
+        await AppDatabase.instance();
+      },
+      '2. Chargement libmpv (FFI)': () {
+        DynamicLibrary.open('libmpv.so');
+      },
+      '3. Création lecteur vidéo': () async {
+        final player = Player();
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+        await player.dispose();
+      },
+      '4. Réseau (téléchargement test)': () async {
+        final client = HttpClient();
+        final req = await client.getUrl(
+            Uri.parse('https://leo-iptv.pages.dev/'));
+        final res = await req.close().timeout(const Duration(seconds: 10));
+        if (res.statusCode != 200) {
+          throw Exception('HTTP ${res.statusCode}');
+        }
+        client.close();
+      },
+      '5. LANCER LÉO IPTV': () {
+        setState(() => _ready = true);
+      },
+    };
     return MaterialApp(
       home: Scaffold(
         backgroundColor: const Color(0xFF0D1117),
         body: SafeArea(
           child: Padding(
-            padding: const EdgeInsets.all(24),
-            child: Column(
+            padding: const EdgeInsets.all(20),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Léo IPTV — diagnostic de démarrage',
-                    style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.bold)),
-                const SizedBox(height: 16),
                 Expanded(
-                  child: ListView(
+                  flex: 2,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      for (final line in DiagnosticLog.entries)
+                      const Text('Léo IPTV — diagnostic',
+                          style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 12),
+                      for (final entry in tests.entries)
                         Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 3),
-                          child: Text(
-                            line,
-                            style: TextStyle(
-                              color: line.startsWith('✘') ||
-                                      line.startsWith('ERREUR') ||
-                                      line.startsWith('⛔')
-                                  ? const Color(0xFFFF6B6B)
-                                  : line.startsWith('✔')
-                                      ? const Color(0xFF6BCB77)
-                                      : Colors.white70,
-                              fontSize: 15,
-                              fontFamily: 'monospace',
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: ElevatedButton(
+                              style: ElevatedButton.styleFrom(
+                                backgroundColor: _running == entry.key
+                                    ? const Color(0xFFFF9800)
+                                    : const Color(0xFF1F6FEB),
+                                padding: const EdgeInsets.all(14),
+                              ),
+                              onPressed: _running != null
+                                  ? null
+                                  : () => _runTest(entry.key, entry.value),
+                              child: Text(entry.key,
+                                  style: const TextStyle(
+                                      color: Colors.white, fontSize: 15)),
                             ),
                           ),
                         ),
                     ],
+                  ),
+                ),
+                const SizedBox(width: 20),
+                Expanded(
+                  flex: 3,
+                  child: Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: Colors.black45,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: ListView(
+                      children: [
+                        for (final line in DiagnosticLog.entries)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 2),
+                            child: Text(
+                              line,
+                              style: TextStyle(
+                                color: line.startsWith('✘') ||
+                                        line.startsWith('ERREUR')
+                                    ? const Color(0xFFFF6B6B)
+                                    : line.startsWith('✔')
+                                        ? const Color(0xFF6BCB77)
+                                        : Colors.white70,
+                                fontSize: 13,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ),
               ],

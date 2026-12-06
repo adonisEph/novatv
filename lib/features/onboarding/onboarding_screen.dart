@@ -156,14 +156,14 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               padding: const EdgeInsets.all(24),
               children: [
                 const SizedBox(height: 16),
-                Text('NovaTV',
+                Text('Léo IPTV',
                     style: Theme.of(context)
                         .textTheme
                         .headlineLarge
                         ?.copyWith(fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
                 Text(
-                  'Ajoutez votre fournisseur IPTV. NovaTV ne contient aucune '
+                  'Ajoutez votre fournisseur IPTV. Léo IPTV ne contient aucune '
                   'chaîne : vous utilisez vos propres accès.',
                   style: Theme.of(context)
                       .textTheme

@@ -90,7 +90,7 @@ class _NovaTvAppState extends State<NovaTvApp> {
   Widget build(BuildContext context) {
     final base = ThemeData.dark(useMaterial3: true);
     return MaterialApp.router(
-      title: 'NovaTV',
+      title: 'Léo IPTV',
       debugShowCheckedModeBanner: false,
       routerConfig: appRouter,
       theme: base.copyWith(

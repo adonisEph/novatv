@@ -34,7 +34,7 @@ class CatalogRepository {
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 15),
               receiveTimeout: const Duration(seconds: 60),
-              headers: {'User-Agent': 'NovaTV/1.0'},
+              headers: {'User-Agent': 'Léo IPTV/1.0'},
             ));
 
   XtreamClient get xtream => XtreamClient(

@@ -160,7 +160,7 @@ class SettingsScreen extends ConsumerWidget {
           const SizedBox(height: 8),
           const ListTile(
             leading: Icon(Icons.info_outline),
-            title: Text('NovaTV 1.0'),
+            title: Text('Léo IPTV 1.0'),
             subtitle: Text(
               'Lecteur IPTV familial. Ne fournit aucun contenu — '
               'vous utilisez vos propres accès. Aucune donnée n\'est '

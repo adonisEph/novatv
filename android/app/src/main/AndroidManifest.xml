@@ -12,7 +12,7 @@
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
 
     <application
-        android:label="NovaTV"
+        android:label="Léo IPTV"
         android:name="${applicationName}"
         android:usesCleartextTraffic="true"
         android:banner="@mipmap/ic_launcher"

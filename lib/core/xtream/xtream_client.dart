@@ -59,7 +59,7 @@ class XtreamClient {
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 30),
-              headers: {'User-Agent': 'NovaTV/1.0'},
+              headers: {'User-Agent': 'Léo IPTV/1.0'},
             ));
 
   /// Normalizes a user-typed server URL into `scheme://host[:port]`.

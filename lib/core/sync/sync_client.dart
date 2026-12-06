@@ -8,7 +8,7 @@ import '../models/account.dart';
 import '../models/content.dart';
 import '../storage/database.dart';
 
-/// Client for the NovaTV Cloudflare sync worker.
+/// Client for the Léo IPTV Cloudflare sync worker.
 ///
 /// Sync is opt-in and family-scoped: the household shares one random key.
 /// When no key is configured the app is 100% local — sync is a bonus,

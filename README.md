@@ -1,4 +1,4 @@
-# NovaTV
+# Léo IPTV
 
 Lecteur IPTV familial, cross-plateforme (mobile Android + Android TV),
 conçu pour corriger les faiblesses des lecteurs IPTV grand public
@@ -39,7 +39,7 @@ lib/
     player/         Lecteur media_kit (mpv/ExoPlayer) + touches TV
     settings/       Comptes, sync, resynchronisation
 workers/
-  novatv-sync/      Worker Cloudflare + D1 : favoris et progression
+  leo-iptv-sync/      Worker Cloudflare + D1 : favoris et progression
                     partagés entre appareils du foyer
 ```
 
@@ -68,10 +68,10 @@ l'APK s'installe directement sur une box Android TV
 La sync est **opt-in** : l'app est complète en 100 % local.
 
 ```bash
-cd workers/novatv-sync
-wrangler d1 create novatv-sync
+cd workers/leo-iptv-sync
+wrangler d1 create leo-iptv-sync
 # coller le database_id dans wrangler.toml
-wrangler d1 execute novatv-sync --file=./schema.sql
+wrangler d1 execute leo-iptv-sync --file=./schema.sql
 wrangler deploy
 ```
 

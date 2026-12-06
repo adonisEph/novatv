@@ -51,6 +51,47 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
     final d = Platform.operatingSystemVersion;
     DiagnosticLog.add('Menu de diagnostic prêt. OS: $d');
     DiagnosticLog.add('Choisis un test avec la télécommande.');
+    unawaited(_loadCrashReport());
+  }
+
+  Future<void> _loadCrashReport() async {
+    try {
+      final dir = Directory('/data/data/com.novatv.novatv/files');
+      final f = File('${dir.path}/leo-crash.txt');
+      if (!f.existsSync()) return;
+      final content = await f.readAsString();
+      await f.rename('${f.path}.vu');
+      DiagnosticLog.add('⚠ CRASH PRÉCÉDENT DÉTECTÉ ⚠', isError: true);
+      final sigMatch = RegExp(r'signal: (\d+)').firstMatch(content);
+      final pcMatch = RegExp(r'pc: (0x[0-9a-f]+)').firstMatch(content);
+      final addrMatch = RegExp(r'fault_addr: (0x[0-9a-f]+)').firstMatch(content);
+      if (sigMatch != null) {
+        DiagnosticLog.add('signal: ${sigMatch.group(1)}', isError: true);
+      }
+      if (addrMatch != null) {
+        DiagnosticLog.add('adresse fautive: ${addrMatch.group(1)}', isError: true);
+      }
+      final pcStr = pcMatch?.group(1);
+      if (pcStr != null) {
+        final pc = int.tryParse(pcStr.replaceFirst('0x', ''), radix: 16) ?? 0;
+        DiagnosticLog.add('pc: $pcStr', isError: true);
+        for (final line in content.split('\n')) {
+          final m = RegExp(r'^([0-9a-f]+)-([0-9a-f]+) ').firstMatch(line);
+          if (m != null) {
+            final start = int.tryParse(m.group(1)!, radix: 16) ?? 0;
+            final end = int.tryParse(m.group(2)!, radix: 16) ?? 0;
+            if (pc >= start && pc < end) {
+              DiagnosticLog.add('COUPABLE: $line', isError: true);
+              break;
+            }
+          }
+        }
+      }
+      DiagnosticLog.add('Photo de cet écran = diagnostic complet !', isError: true);
+    } catch (e) {
+      DiagnosticLog.add('lecture crash impossible: $e');
+    }
+    _refresh();
   }
 
   void _refresh() {
@@ -104,7 +145,11 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
         }
         client.close();
       },
-      '5. LANCER LÉO IPTV': () {
+      '5. Test capture crash (tue l\'app)': () {
+        // Provoque volontairement un SIGSEGV natif pour valider la capture.
+        Pointer<Uint8>.fromAddress(1).value = 42;
+      },
+      '6. LANCER LÉO IPTV': () {
         setState(() => _ready = true);
       },
     };

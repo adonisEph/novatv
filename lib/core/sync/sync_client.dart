@@ -28,7 +28,7 @@ class SyncClient {
   static const _prefWorkerUrl = 'sync_worker_url';
 
   /// Default worker URL once deployed; editable in settings for self-hosters.
-  static const defaultWorkerUrl = 'https://novatv-sync.workers.dev';
+  static const defaultWorkerUrl = 'https://leo-iptv-sync.jamesdjimby.workers.dev';
 
   static SyncClient? _cached;
 

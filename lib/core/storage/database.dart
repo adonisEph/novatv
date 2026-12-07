@@ -370,6 +370,49 @@ class AppDatabase {
     );
   }
 
+  /// Reprise de lecture enrichie : joint les métadonnées du contenu
+  /// (nom, logo) pour l'affichage direct des cartes.
+  static Future<List<({StreamItem item, WatchProgress progress})>>
+      continueWatchingEnriched(int accountId, {int limit = 20}) async {
+    final db = await instance();
+    final rows = await db.rawQuery('''
+SELECT p.type AS ptype, p.stream_id AS psid, p.position_ms,
+             p.duration_ms, p.updated_at,
+             s.stream_id, s.name, s.logo, s.category_id, s.direct_url,
+             s.container_ext, s.rating, s.epg_channel_id
+      FROM progress p
+      JOIN streams s ON s.account_id = p.account_id
+                    AND s.type = p.type AND s.stream_id = p.stream_id
+      WHERE p.account_id = ?
+      ORDER BY p.updated_at DESC
+      LIMIT ?
+    ''', [accountId, limit]);
+    return [
+      for (final r in rows)
+        (
+          item: StreamItem(
+            type: ContentType.values.byName(r['ptype'] as String),
+            streamId: r['stream_id'] as String,
+            name: r['name'] as String,
+            logoUrl: r['logo'] as String?,
+            categoryId: r['category_id'] as String?,
+            directUrl: r['direct_url'] as String?,
+            containerExtension: r['container_ext'] as String?,
+            rating: (r['rating'] as num?)?.toDouble(),
+            epgChannelId: r['epg_channel_id'] as String?,
+          ),
+          progress: WatchProgress(
+            type: ContentType.values.byName(r['ptype'] as String),
+            streamId: r['psid'] as String,
+            positionMs: r['position_ms'] as int,
+            durationMs: r['duration_ms'] as int,
+            updatedAt:
+                DateTime.fromMillisecondsSinceEpoch(r['updated_at'] as int),
+          ),
+        ),
+    ];
+  }
+
   static Future<List<WatchProgress>> continueWatching(int accountId,
       {int limit = 20}) async {
     final db = await instance();

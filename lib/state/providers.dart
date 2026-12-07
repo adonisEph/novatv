@@ -178,9 +178,10 @@ final currentProgramProvider = FutureProvider.autoDispose
   return AppDatabase.currentProgram(q.accountId, q.channelKey);
 });
 
-final continueWatchingProvider =
-    FutureProvider.autoDispose.family<List<WatchProgress>, int>((ref, accountId) async {
-  return AppDatabase.continueWatching(accountId);
+final continueWatchingProvider = FutureProvider.autoDispose
+    .family<List<({StreamItem item, WatchProgress progress})>, int>(
+        (ref, accountId) async {
+  return AppDatabase.continueWatchingEnriched(accountId);
 });
 
 /// Synchronisation automatique au démarrage : si le catalogue du compte

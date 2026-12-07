@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/input/tv_text_field.dart';
+import 'continue_watching_row.dart';
 import '../../core/models/content.dart';
 import '../../core/storage/database.dart';
 import '../../state/providers.dart';
@@ -188,12 +189,23 @@ class _PosterBrowserState extends ConsumerState<PosterBrowser> {
               },
             );
 
+          final gridWithContinue = Column(
+            children: [
+              ContinueWatchingRow(
+                accountId: accountId,
+                type: widget.type,
+                onOpen: widget.onOpen,
+              ),
+              Expanded(child: grid),
+            ],
+          );
+
           if (wide) {
             return Row(
               children: [
                 SizedBox(width: 190, child: categorySelector),
                 const VerticalDivider(width: 1),
-                Expanded(child: grid),
+                Expanded(child: gridWithContinue),
               ],
             );
           }
@@ -201,7 +213,7 @@ class _PosterBrowserState extends ConsumerState<PosterBrowser> {
             children: [
               SizedBox(height: 52, child: categorySelector),
               const Divider(height: 1),
-              Expanded(child: grid),
+              Expanded(child: gridWithContinue),
             ],
           );
         },

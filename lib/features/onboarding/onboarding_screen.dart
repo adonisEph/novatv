@@ -216,6 +216,7 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                       if (_type == AccountType.xtream) ...[
                         TvTextField(
                           controller: _serverCtrl,
+                          focusOnStart: true,
                           keyboardType: TextInputType.url,
                           decoration: const InputDecoration(
                             labelText: 'Adresse du serveur',

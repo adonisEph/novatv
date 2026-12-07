@@ -24,6 +24,12 @@ class TvTextField extends StatefulWidget {
   final TextInputAction? textInputAction;
   final bool obscureText;
   final bool autofocus;
+
+  /// Donne le focus au champ à l'ouverture de l'écran SANS passer en mode
+  /// édition — contrairement à [autofocus] qui ouvre le clavier. Pour les
+  /// écrans TV : l'utilisateur voit immédiatement où il est, et le clavier
+  /// ne s'ouvre que s'il appuie sur le bouton central.
+  final bool focusOnStart;
   final ValueChanged<String>? onSubmitted;
   final ValueChanged<String>? onChanged;
   final String? Function(String?)? validator;
@@ -36,6 +42,7 @@ class TvTextField extends StatefulWidget {
     this.textInputAction,
     this.obscureText = false,
     this.autofocus = false,
+    this.focusOnStart = false,
     this.onSubmitted,
     this.onChanged,
     this.validator,
@@ -57,6 +64,11 @@ class _TvTextFieldState extends State<TvTextField> {
     _editing = widget.autofocus;
     _focusNode = FocusNode(onKeyEvent: _onKeyEvent);
     _focusNode.addListener(_onFocusChange);
+    if (widget.focusOnStart && !widget.autofocus) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _focusNode.requestFocus();
+      });
+    }
   }
 
   @override

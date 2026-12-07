@@ -191,7 +191,9 @@ class AppDatabase {
     ContentType type, {
     String? categoryId,
     String? search,
-    int limit = 500,
+    // Les catalogues fournisseurs dépassent couramment 10 000 chaînes :
+    // la requête est indexée et la liste UI virtualisée, on charge large.
+    int limit = 20000,
     int offset = 0,
   }) async {
     final db = await instance();

@@ -117,7 +117,11 @@ class SyncNotifier extends Notifier<SyncStatus> {
       // EPG best-effort, does not block the UI further
       Future(() async {
         await repo.syncEpg();
-        ref.invalidate(epgRefreshProvider);
+        // bump() incrémente l'état — un simple invalidate reconstruirait
+        // le notifier avec la même valeur 0 et Riverpod ne notifierait
+        // aucun dépendant (0 == 0) : les programmes ne s'afficheraient
+        // jamais après la première sync.
+        ref.read(epgRefreshProvider.notifier).bump();
       });
       return true;
     } catch (e) {

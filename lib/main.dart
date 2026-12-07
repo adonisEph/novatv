@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
 import 'core/storage/database.dart';
@@ -54,6 +55,18 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
     DiagnosticLog.add('Menu de diagnostic prêt. OS: $d');
     DiagnosticLog.add('Choisis un test avec la télécommande.');
     unawaited(_loadCrashReport());
+    unawaited(_autoLaunchIfHealthy());
+  }
+
+  /// Une fois l'app lancée avec succès une première fois, le menu de
+  /// diagnostic se masque tout seul aux ouvertures suivantes.
+  Future<void> _autoLaunchIfHealthy() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      if ((prefs.getBool('leo_app_launched') ?? false) && mounted) {
+        setState(() => _ready = true);
+      }
+    } catch (_) {}
   }
 
   Future<void> _loadCrashReport() async {
@@ -152,6 +165,8 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
         Pointer<Uint8>.fromAddress(1).value = 42;
       },
       '6. LANCER LÉO IPTV': () {
+        unawaited(SharedPreferences.getInstance().then(
+            (p) => p.setBool('leo_app_launched', true)));
         setState(() => _ready = true);
       },
     };

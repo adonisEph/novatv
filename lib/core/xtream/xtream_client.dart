@@ -171,6 +171,14 @@ class XtreamClient {
       throw XtreamAuthException(
           'Identifiants refusés — vérifiez utilisateur et mot de passe');
     }
+    // Xtream renvoie user_info.auth = 0 pour de mauvais identifiants, dans
+    // une structure par ailleurs valide — sans ce contrôle on afficherait
+    // « Connexion réussie » à tort.
+    final auth = userInfo['auth'];
+    if (auth == 0 || auth == '0' || auth == false) {
+      throw XtreamAuthException(
+          'Identifiants refusés — vérifiez utilisateur et mot de passe');
+    }
     final status = userInfo['status']?.toString();
     if (status != null && status != 'Active') {
       throw XtreamAuthException('Compte $status');

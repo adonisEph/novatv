@@ -60,6 +60,7 @@ class XtreamClient {
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 30),
               headers: {'User-Agent': 'Léo IPTV/1.0'},
+              validateStatus: (_) => true,
             ));
 
   /// Normalizes a user-typed server URL into `scheme://host[:port]`.
@@ -102,8 +103,7 @@ class XtreamClient {
         lastError = e;
         final transient = e.type == DioExceptionType.connectionTimeout ||
             e.type == DioExceptionType.receiveTimeout ||
-            e.type == DioExceptionType.connectionError ||
-            (e.response?.statusCode ?? 0) >= 500;
+            e.type == DioExceptionType.connectionError;
         if (!transient || attempt == retries) rethrow;
         await Future.delayed(Duration(milliseconds: 400 * (1 << attempt)));
       }
@@ -128,13 +128,30 @@ class XtreamClient {
 
   /// Validates the credentials. Returns server/account info on success.
   Future<XtreamServerInfo> authenticate() async {
-    dynamic decoded;
+    Response<dynamic> raw;
     try {
-      decoded = _decode(await _get(_api));
+      raw = await _get(_api);
     } on DioException catch (e) {
       throw XtreamConnectionException(
           'Impossible de joindre le serveur (${e.type.name}). '
           'Vérifiez l\'URL et votre connexion.');
+    }
+    final code = raw.statusCode ?? 0;
+    if (code != 200) {
+      final body = raw.data?.toString() ?? '';
+      final excerpt = body.length > 150 ? body.substring(0, 150) : body;
+      throw XtreamConnectionException(
+          'Le serveur a répondu HTTP $code'
+          '${excerpt.trim().isEmpty ? ' (page vide — filtrage IP probable, le serveur ne reconnaît pas cette connexion)' : ' : $excerpt'}');
+    }
+    dynamic decoded;
+    try {
+      decoded = _decode(raw);
+    } on XtreamConnectionException {
+      final body = raw.data?.toString() ?? '';
+      final excerpt = body.length > 150 ? body.substring(0, 150) : body;
+      throw XtreamConnectionException(
+          'Réponse non-JSON du serveur : $excerpt');
     }
     if (decoded is! Map) {
       throw XtreamAuthException('Réponse inattendue du serveur');

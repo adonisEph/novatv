@@ -225,7 +225,7 @@ class AppDatabase {
   // ---- EPG ---------------------------------------------------------------
 
   static Future<void> replaceEpg(
-      int accountId, List<EpgProgram> programs) async {
+      int accountId, Iterable<EpgProgram> programs) async {
     final db = await instance();
     await db.transaction((txn) async {
       await txn.delete('epg', where: 'account_id = ?', whereArgs: [accountId]);

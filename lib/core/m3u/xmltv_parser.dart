@@ -1,4 +1,5 @@
 import 'package:xml/xml.dart';
+import 'package:xml/xml_events.dart';
 
 import '../models/content.dart';
 
@@ -45,6 +46,76 @@ class XmltvParser {
       };
     } catch (_) {
       return {};
+    }
+  }
+
+
+  /// Version streaming et paresseuse du parseur — indispensable pour les
+  /// XMLTV de fournisseurs qui font des dizaines de Mo : pas d'arbre DOM
+  /// en mémoire, les programmes sont émis au fil de la lecture et peuvent
+  /// être insérés en batch au fur et à mesure.
+  static Iterable<EpgProgram> parseStream(String content) sync* {
+    String? channel;
+    DateTime? start;
+    DateTime? stop;
+    final titleBuf = StringBuffer();
+    final descBuf = StringBuffer();
+    var inProgramme = false;
+    var inTitle = false;
+    var inDesc = false;
+
+    try {
+      for (final event in parseEvents(content)) {
+        if (event is XmlStartElementEvent) {
+          if (event.name == 'programme') {
+            inProgramme = true;
+            channel = null;
+            start = null;
+            stop = null;
+            titleBuf.clear();
+            descBuf.clear();
+            for (final attr in event.attributes) {
+              if (attr.name == 'channel') channel = attr.value;
+              if (attr.name == 'start') start = _parseTime(attr.value);
+              if (attr.name == 'stop') stop = _parseTime(attr.value);
+            }
+          } else if (inProgramme && event.name == 'title') {
+            inTitle = true;
+          } else if (inProgramme && event.name == 'desc') {
+            inDesc = true;
+          }
+        } else if (event is XmlTextEvent) {
+          if (inTitle) titleBuf.write(event.value);
+          if (inDesc) descBuf.write(event.value);
+        } else if (event is XmlCDATAEvent) {
+          if (inTitle) titleBuf.write(event.value);
+          if (inDesc) descBuf.write(event.value);
+        } else if (event is XmlEndElementEvent) {
+          if (event.name == 'title') {
+            inTitle = false;
+          } else if (event.name == 'desc') {
+            inDesc = false;
+          } else if (event.name == 'programme') {
+            inProgramme = false;
+            final title = titleBuf.toString().trim();
+            if (channel != null &&
+                start != null &&
+                stop != null &&
+                title.isNotEmpty) {
+              final desc = descBuf.toString().trim();
+              yield EpgProgram(
+                channelKey: channel!,
+                start: start!,
+                stop: stop!,
+                title: title,
+                description: desc.isEmpty ? null : desc,
+              );
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // XML corrompu : on garde ce qui a été lu — jamais de crash.
     }
   }
 

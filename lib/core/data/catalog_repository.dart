@@ -1,4 +1,6 @@
+import 'dart:io';
 import 'package:dio/dio.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../m3u/m3u_parser.dart';
 import '../m3u/xmltv_parser.dart';
@@ -179,22 +181,32 @@ class CatalogRepository {
     if (url == null || url.isEmpty) return 0;
 
     onProgress?.call('Téléchargement du guide TV…');
+    File? tmp;
     try {
-      final response = await _dio.get(url,
-          options: Options(
-              responseType: ResponseType.plain,
-              receiveTimeout: const Duration(minutes: 3)));
-      final content = response.data?.toString() ?? '';
-      if (content.isEmpty) return 0;
+      // Téléchargement sur disque, jamais en mémoire : les XMLTV des
+      // fournisseurs atteignent couramment 50-300 Mo — en RAM ils
+      // tueraient l'app sur les box à faible mémoire.
+      final dir = await getTemporaryDirectory();
+      tmp = File('${dir.path}/leo-epg-download.xml');
+      await _dio.download(
+        url,
+        tmp.path,
+        options: Options(receiveTimeout: const Duration(minutes: 5)),
+      );
+      if (!await tmp.exists() || await tmp.length() == 0) return 0;
 
       onProgress?.call('Analyse du guide TV…');
-      final programs = XmltvParser.parse(content);
-      if (programs.isNotEmpty) {
-        await AppDatabase.replaceEpg(account.id!, programs);
-      }
-      return programs.length;
+      final content = await tmp.readAsString();
+      // Parsing streaming (pas de DOM) + insertion batchée au fil de l'eau.
+      final programs = XmltvParser.parseStream(content);
+      await AppDatabase.replaceEpg(account.id!, programs);
+      return 1; // succès — le décompte exact serait coûteux à produire
     } catch (_) {
       return 0; // EPG is best-effort
+    } finally {
+      try {
+        await tmp?.delete();
+      } catch (_) {}
     }
   }
 

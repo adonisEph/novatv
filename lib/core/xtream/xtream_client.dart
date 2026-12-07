@@ -59,7 +59,7 @@ class XtreamClient {
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 30),
-              headers: {'User-Agent': 'Léo IPTV/1.0'},
+              headers: {'User-Agent': 'LeoIPTV/1.0'},
               validateStatus: (_) => true,
             ));
 
@@ -132,9 +132,10 @@ class XtreamClient {
     try {
       raw = await _get(_api);
     } on DioException catch (e) {
+      final detail = e.error?.toString() ?? e.message ?? '';
+      final short = detail.length > 180 ? detail.substring(0, 180) : detail;
       throw XtreamConnectionException(
-          'Impossible de joindre le serveur (${e.type.name}). '
-          'Vérifiez l\'URL et votre connexion.');
+          'Impossible de joindre le serveur (${e.type.name}: $short)');
     }
     final code = raw.statusCode ?? 0;
     if (code != 200) {

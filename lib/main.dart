@@ -190,25 +190,15 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
                               fontSize: 20,
                               fontWeight: FontWeight.bold)),
                       const SizedBox(height: 12),
-                      for (final entry in tests.entries)
+                      for (final (index, entry) in tests.entries.indexed)
                         Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: SizedBox(
-                            width: double.infinity,
-                            child: ElevatedButton(
-                              style: ElevatedButton.styleFrom(
-                                backgroundColor: _running == entry.key
-                                    ? const Color(0xFFFF9800)
-                                    : const Color(0xFF1F6FEB),
-                                padding: const EdgeInsets.all(14),
-                              ),
-                              onPressed: _running != null
-                                  ? null
-                                  : () => _runTest(entry.key, entry.value),
-                              child: Text(entry.key,
-                                  style: const TextStyle(
-                                      color: Colors.white, fontSize: 15)),
-                            ),
+                          child: DiagMenuButton(
+                            label: entry.key,
+                            autofocus: index == 0,
+                            running: _running == entry.key,
+                            enabled: _running == null,
+                            onPressed: () => _runTest(entry.key, entry.value),
                           ),
                         ),
                     ],
@@ -247,6 +237,69 @@ class _DiagnosticBootstrapState extends State<DiagnosticBootstrap> {
                 ),
               ],
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+
+/// Bouton du menu diagnostic pensé pour la télécommande : focus très
+/// visible (bordure ambre + fond clair), activation au bouton central,
+/// autofocus sur le premier — sinon l'utilisateur TV navigue à l'aveugle.
+class DiagMenuButton extends StatefulWidget {
+  final String label;
+  final bool autofocus;
+  final bool running;
+  final bool enabled;
+  final VoidCallback onPressed;
+
+  const DiagMenuButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.autofocus = false,
+    this.running = false,
+    this.enabled = true,
+  });
+
+  @override
+  State<DiagMenuButton> createState() => _DiagMenuButtonState();
+}
+
+class _DiagMenuButtonState extends State<DiagMenuButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bg = widget.running
+        ? const Color(0xFFFF9800)
+        : _focused
+            ? const Color(0xFF4C8DFF)
+            : const Color(0xFF1F6FEB);
+    return SizedBox(
+      width: double.infinity,
+      child: InkWell(
+        autofocus: widget.autofocus,
+        canRequestFocus: widget.enabled,
+        onTap: widget.enabled ? widget.onPressed : null,
+        onFocusChange: (f) => setState(() => _focused = f),
+        borderRadius: BorderRadius.circular(10),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 120),
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: bg,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(
+              color: _focused ? const Color(0xFFFFD60A) : Colors.transparent,
+              width: 3,
+            ),
+          ),
+          child: Text(
+            widget.label,
+            style: const TextStyle(color: Colors.white, fontSize: 15),
           ),
         ),
       ),

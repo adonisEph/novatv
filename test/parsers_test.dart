@@ -151,6 +151,21 @@ http://x.tv/valid.m3u8
     });
   });
 
+  test('XmltvParser.parseStream parses lazily and never throws', () {
+    const xml = """<?xml version="1.0"?>
+<tv><programme start="20231201180000 +0100" stop="20231201183000 +0100" channel="tf1.fr">
+<title>JT</title><desc>Infos</desc></programme>
+<programme start="20231201183000 +0100" stop="20231201190000 +0100" channel="tf1.fr">
+<title>Suite</title></programme></tv>""";
+    final streamed = XmltvParser.parseStream(xml).toList();
+    expect(streamed, hasLength(2));
+    expect(streamed.first.title, 'JT');
+    expect(streamed.first.description, 'Infos');
+    expect(streamed.last.description, isNull);
+    final corrupt = XmltvParser.parseStream('<tv><programme start=').toList();
+    expect(corrupt, isEmpty);
+  });
+
   group('Xtream stream URL building', () {
     test('builds correct URLs', () {
       final client = XtreamClient(

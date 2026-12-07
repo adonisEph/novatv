@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../state/providers.dart';
+import '../../core/theme.dart';
 import 'sync_settings_section.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -35,12 +36,21 @@ class SettingsScreen extends ConsumerWidget {
                           : Icons.playlist_play,
                     ),
                     title: Text(account.name),
-                    subtitle: Text(
-                      account.type.name == 'xtream'
-                          ? account.serverUrl ?? ''
-                          : account.playlistUrl ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          account.type.name == 'xtream'
+                              ? account.serverUrl ?? ''
+                              : account.playlistUrl ?? '',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (account.type.name == 'xtream' &&
+                            account.id != null)
+                          _XtreamAccountInfo(accountId: account.id!),
+                      ],
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -178,6 +188,46 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Ligne d'infos d'abonnement Xtream sous chaque compte : statut,
+/// date d'expiration en clair, limite de connexions.
+class _XtreamAccountInfo extends ConsumerWidget {
+  final int accountId;
+  const _XtreamAccountInfo({required this.accountId});
+
+  static const _months = [
+    'janvier', 'février', 'mars', 'avril', 'mai', 'juin',
+    'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre',
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final info = ref.watch(accountInfoProvider(accountId)).asData?.value;
+    if (info == null) return const SizedBox.shrink();
+    final parts = <String>[];
+    if (info.status.isNotEmpty && info.status != 'inconnu') {
+      parts.add(info.status == 'Active' ? 'Abonnement actif' : info.status);
+    }
+    if (info.expiresAt != null) {
+      final d = info.expiresAt!;
+      parts.add('jusqu\'au ${d.day} ${_months[d.month - 1]} ${d.year}');
+    }
+    if (info.maxConnections != null) {
+      parts.add('${info.maxConnections} connexion(s) max');
+    }
+    if (parts.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: Text(
+        parts.join(' · '),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(fontSize: 12, color: LeoColors.amber),
       ),
     );
   }

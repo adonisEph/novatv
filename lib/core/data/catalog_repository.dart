@@ -63,6 +63,22 @@ class CatalogRepository {
     void Function(String step)? onProgress,
   }) async {
     final client = xtream;
+    // Authentification d'abord : valide les identifiants et capture les
+    // infos d'abonnement (expiration, connexions max) pour les Réglages.
+    try {
+      final info = await client.authenticate();
+      final id = account.id;
+      if (id != null) {
+        await AppDatabase.setMeta(
+            'xtream_status_$id', info.status ?? 'inconnu');
+        await AppDatabase.setMeta('xtream_exp_$id',
+            info.expiresAt?.millisecondsSinceEpoch.toString() ?? '');
+        await AppDatabase.setMeta('xtream_maxconn_$id',
+            info.maxConnections?.toString() ?? '');
+      }
+    } catch (_) {
+      // on laisse la suite décider — les endpoints contenus répondront ou non
+    }
     final warnings = <String>[];
     final categories = <Category>[];
     final items = <StreamItem>[];

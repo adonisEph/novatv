@@ -336,3 +336,21 @@ Future<Account?> _accountById(int id) async {
   }
   return null;
 }
+
+/// Infos d'abonnement Xtream persistées à chaque sync (statut, expiration,
+/// connexions max) — affichées dans les Réglages.
+final accountInfoProvider = FutureProvider.autoDispose
+    .family<({String status, DateTime? expiresAt, int? maxConnections})?, int>(
+        (ref, accountId) async {
+  final status = await AppDatabase.meta('xtream_status_$accountId');
+  if (status == null) return null;
+  final expRaw = await AppDatabase.meta('xtream_exp_$accountId');
+  final maxRaw = await AppDatabase.meta('xtream_maxconn_$accountId');
+  final expMs = int.tryParse(expRaw ?? '');
+  return (
+    status: status,
+    expiresAt:
+        expMs != null ? DateTime.fromMillisecondsSinceEpoch(expMs) : null,
+    maxConnections: int.tryParse(maxRaw ?? ''),
+  );
+});

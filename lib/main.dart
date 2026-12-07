@@ -10,6 +10,8 @@ import 'app.dart';
 import 'core/storage/database.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  MediaKit.ensureInitialized();
   runZonedGuarded(() {
     runApp(const DiagnosticBootstrap());
   }, (error, stack) {

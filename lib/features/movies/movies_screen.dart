@@ -1,3 +1,4 @@
+import '../../core/cache/leo_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -73,6 +74,7 @@ class MovieDetailScreen extends ConsumerWidget {
                   height: 190,
                   child: cover != null && cover.isNotEmpty
                       ? CachedNetworkImage(
+                          cacheManager: LeoCacheManager.instance,
                           imageUrl: cover,
                           fit: BoxFit.cover,
                           errorWidget: (_, __, ___) => _fallback(),

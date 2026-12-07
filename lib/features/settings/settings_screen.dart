@@ -1,3 +1,4 @@
+import 'cache_settings_section.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -154,12 +155,21 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ],
           const SizedBox(height: 24),
+          const CacheSettingsSection(),
+          const SizedBox(height: 24),
           const SyncSettingsSection(),
           const SizedBox(height: 24),
           Text('À propos', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
           const ListTile(
-            leading: Icon(Icons.info_outline),
+            leading: ClipRRect(
+              borderRadius: BorderRadius.all(Radius.circular(8)),
+              child: Image(
+                image: AssetImage('assets/logo-lion.png'),
+                width: 40,
+                height: 40,
+              ),
+            ),
             title: Text('Léo IPTV 1.0'),
             subtitle: Text(
               'Lecteur IPTV familial. Ne fournit aucun contenu — '

@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:novatv/core/m3u/m3u_parser.dart';
-import 'package:novatv/core/m3u/xmltv_parser.dart';
-import 'package:novatv/core/xtream/xtream_client.dart';
-import 'package:novatv/core/models/content.dart';
+import 'package:leo_iptv/core/m3u/m3u_parser.dart';
+import 'package:leo_iptv/core/m3u/xmltv_parser.dart';
+import 'package:leo_iptv/core/xtream/xtream_client.dart';
+import 'package:leo_iptv/core/models/content.dart';
 
 void main() {
   group('XtreamClient.normalizeServerUrl', () {

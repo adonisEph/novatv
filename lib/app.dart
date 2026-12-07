@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 
 import 'core/input/dpad_text_field_escape.dart';
+import 'core/theme.dart';
 import 'features/home/home_shell.dart';
 import 'features/live/live_screen.dart';
 import 'features/movies/movies_screen.dart';
@@ -16,10 +17,10 @@ import 'features/settings/settings_screen.dart';
 final _tvButtonStyle = ButtonStyle(
   overlayColor: WidgetStateProperty.resolveWith((states) {
     if (states.contains(WidgetState.focused)) {
-      return const Color(0xFF4C8DFF).withValues(alpha: 0.45);
+      return const Color(0xFF9D6CFF).withValues(alpha: 0.45);
     }
     if (states.contains(WidgetState.pressed)) {
-      return const Color(0xFF4C8DFF).withValues(alpha: 0.25);
+      return const Color(0xFF9D6CFF).withValues(alpha: 0.25);
     }
     if (states.contains(WidgetState.hovered)) {
       return Colors.white.withValues(alpha: 0.08);
@@ -95,25 +96,30 @@ class _NovaTvAppState extends State<NovaTvApp> {
       routerConfig: appRouter,
       theme: base.copyWith(
         colorScheme: ColorScheme.fromSeed(
-          seedColor: const Color(0xFF4C8DFF),
+          seedColor: LeoColors.violet,
           brightness: Brightness.dark,
+        ).copyWith(
+          primary: LeoColors.violetBright,
+          secondary: LeoColors.amber,
+          surface: LeoColors.surface,
+          onSurface: LeoColors.textPrimary,
         ),
-        scaffoldBackgroundColor: const Color(0xFF0E1116),
+        scaffoldBackgroundColor: LeoColors.background,
         // TV-critical: the default focus indication is a whisper-quiet
         // overlay that is invisible from a couch. Every focused control
         // must be *obvious* — this is the difference between an app that
         // works with a remote and one that feels broken.
-        focusColor: const Color(0xFF4C8DFF).withValues(alpha: 0.30),
+        focusColor: const Color(0xFF9D6CFF).withValues(alpha: 0.30),
         filledButtonTheme: FilledButtonThemeData(style: _tvButtonStyle),
         outlinedButtonTheme: OutlinedButtonThemeData(style: _tvButtonStyle),
         textButtonTheme: TextButtonThemeData(style: _tvButtonStyle),
         elevatedButtonTheme: ElevatedButtonThemeData(style: _tvButtonStyle),
         cardTheme: const CardThemeData(
-          color: Color(0xFF171C24),
+          color: LeoColors.surface,
           clipBehavior: Clip.antiAlias,
         ),
         appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0E1116),
+          backgroundColor: LeoColors.background,
           surfaceTintColor: Colors.transparent,
         ),
       ),

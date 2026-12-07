@@ -226,7 +226,7 @@ class _ProgramTile extends StatelessWidget {
               : Colors.white.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(4),
           border: live
-              ? Border.all(color: const Color(0xFF4C8DFF), width: 1)
+              ? Border.all(color: const Color(0xFF9D6CFF), width: 1)
               : null,
         ),
         child: Column(

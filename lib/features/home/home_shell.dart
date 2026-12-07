@@ -38,6 +38,7 @@ class HomeShell extends ConsumerWidget {
             body: Center(child: CircularProgressIndicator()),
           );
         }
+        ref.watch(autoSyncProvider);
         final location = GoRouterState.of(context).uri.path;
         final index = _indexOf(location);
         final wide = MediaQuery.sizeOf(context).width >= 840;

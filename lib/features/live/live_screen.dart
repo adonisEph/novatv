@@ -1,3 +1,5 @@
+import '../../core/cache/leo_cache.dart';
+import '../../core/theme.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -323,42 +325,74 @@ class _ChannelTileState extends State<_ChannelTile> {
             : Colors.transparent,
       ),
       child: Consumer(
-        builder: (context, ref, _) => ListTile(
-          focusColor: Colors.transparent,
+        builder: (context, ref, _) => InkWell(
           onFocusChange: (f) => setState(() => _focused = f),
-          leading: SizedBox(
-            width: 48,
-            height: 32,
-            child: item.logoUrl != null && item.logoUrl!.isNotEmpty
-                ? CachedNetworkImage(
-                    imageUrl: item.logoUrl!,
-                    fit: BoxFit.contain,
-                    errorWidget: (_, __, ___) =>
-                        const Icon(Icons.tv, color: Colors.white38),
-                    placeholder: (_, __) =>
-                        const Icon(Icons.tv, color: Colors.white24),
-                  )
-                : const Icon(Icons.tv, color: Colors.white38),
-          ),
-          title:
-              Text(item.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-          subtitle: _NowPlaying(accountId: accountId, item: item),
-          trailing: IconButton(
-            icon: Icon(isFav ? Icons.star : Icons.star_border,
-                color: isFav ? Colors.amber : Colors.white38, size: 20),
-            onPressed: () async {
-              final added = await AppDatabase.toggleFavorite(
-                  accountId, ContentType.live, item.streamId);
-              pushFavoriteIfSynced(
-                  accountId, ContentType.live, item.streamId, added);
-              ref.invalidate(favoritesProvider(
-                  (accountId: accountId, type: ContentType.live)));
-            },
-          ),
           onTap: () {
             context.push('/player',
                 extra: PlayerArgs(item: item, accountId: accountId));
           },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              children: [
+                Container(
+                  width: 56,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    color: LeoColors.surfaceHigh,
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  padding: const EdgeInsets.all(3),
+                  child: item.logoUrl != null && item.logoUrl!.isNotEmpty
+                      ? CachedNetworkImage(
+                          cacheManager: LeoCacheManager.instance,
+                          imageUrl: item.logoUrl!,
+                          fit: BoxFit.contain,
+                          errorWidget: (_, __, ___) => const Icon(
+                              Icons.tv,
+                              color: Colors.white38,
+                              size: 20),
+                          placeholder: (_, __) => const Icon(Icons.tv,
+                              color: Colors.white24, size: 20),
+                        )
+                      : const Icon(Icons.tv, color: Colors.white38, size: 20),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        item.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      _NowPlaying(accountId: accountId, item: item),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  icon: Icon(isFav ? Icons.star : Icons.star_border,
+                      color: isFav ? LeoColors.amber : Colors.white38,
+                      size: 22),
+                  onPressed: () async {
+                    final added = await AppDatabase.toggleFavorite(
+                        accountId, ContentType.live, item.streamId);
+                    pushFavoriteIfSynced(
+                        accountId, ContentType.live, item.streamId, added);
+                    ref.invalidate(favoritesProvider(
+                        (accountId: accountId, type: ContentType.live)));
+                  },
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );

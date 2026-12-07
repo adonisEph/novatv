@@ -156,6 +156,17 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
               padding: const EdgeInsets.all(24),
               children: [
                 const SizedBox(height: 16),
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(20),
+                    child: Image.asset(
+                      'assets/logo-lion.png',
+                      width: 88,
+                      height: 88,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 16),
                 Text('Léo IPTV',
                     style: Theme.of(context)
                         .textTheme

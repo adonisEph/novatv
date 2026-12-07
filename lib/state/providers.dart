@@ -179,6 +179,26 @@ final continueWatchingProvider =
   return AppDatabase.continueWatching(accountId);
 });
 
+/// Synchronisation automatique au démarrage : si le catalogue du compte
+/// actif a plus de 12 heures, relance une sync en arrière-plan. Les
+/// nouveautés du fournisseur (chaînes, films, séries) arrivent ainsi
+/// sans intervention — une des demandes clés de James.
+final autoSyncProvider = FutureProvider<void>((ref) async {
+  final account = ref.watch(activeAccountProvider);
+  if (account == null || account.id == null) return;
+  final raw = await AppDatabase.meta('catalog_synced_${account.id}');
+  final ts = int.tryParse(raw ?? '') ?? 0;
+  final ageMs = DateTime.now().millisecondsSinceEpoch - ts;
+  const staleMs = 12 * 3600 * 1000;
+  if (ts == 0 || ageMs > staleMs) {
+    final sync = ref.read(syncStateProvider.notifier);
+    if (!ref.read(syncStateProvider).running) {
+      // fire-and-forget — ne bloque jamais l'UI au démarrage
+      Future(() => sync.sync(account));
+    }
+  }
+});
+
 // ---- Family sync (Cloudflare worker) --------------------------------------
 
 /// UI-facing state of the optional family sync.

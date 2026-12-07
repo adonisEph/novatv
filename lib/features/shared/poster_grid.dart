@@ -1,3 +1,4 @@
+import '../../core/cache/leo_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -254,6 +255,7 @@ class _PosterCardState extends State<_PosterCard> {
                   if (widget.item.logoUrl != null &&
                       widget.item.logoUrl!.isNotEmpty)
                     CachedNetworkImage(
+                      cacheManager: LeoCacheManager.instance,
                       imageUrl: widget.item.logoUrl!,
                       fit: BoxFit.cover,
                       errorWidget: (_, __, ___) => const _PosterFallback(),

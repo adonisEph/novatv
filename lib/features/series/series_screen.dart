@@ -1,3 +1,4 @@
+import '../../core/cache/leo_cache.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -88,6 +89,7 @@ class SeriesDetailScreen extends ConsumerWidget {
                       height: 160,
                       child: (info.coverUrl ?? item.logoUrl) != null
                           ? CachedNetworkImage(
+                              cacheManager: LeoCacheManager.instance,
                               imageUrl: (info.coverUrl ?? item.logoUrl)!,
                               fit: BoxFit.cover,
                               errorWidget: (_, __, ___) => _fallback(),

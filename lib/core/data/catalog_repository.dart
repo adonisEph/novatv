@@ -35,7 +35,9 @@ class CatalogRepository {
       : _dio = dio ??
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 15),
-              receiveTimeout: const Duration(seconds: 60),
+              // Première sync d'un gros catalogue sur Wi-Fi lent :
+              // les JSON fournisseurs atteignent 20-30 Mo.
+              receiveTimeout: const Duration(minutes: 3),
               headers: {'User-Agent': 'LeoIPTV/1.0'},
             ));
 

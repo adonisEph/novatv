@@ -126,6 +126,15 @@ class XtreamClient {
     return null;
   }
 
+  /// Les erreurs réseau peuvent contenir l'URL complète de la requête,
+  /// identifiants inclus — on les masque systématiquement avant affichage.
+  String _redact(String text) {
+    var out = text.replaceAll(password, '***');
+    out = out.replaceAll(username, '***');
+    return out.replaceAllMapped(
+        RegExp(r'(username|password)=[^&\s]+'), (m) => '${m[1]}=***');
+  }
+
   /// Validates the credentials. Returns server/account info on success.
   Future<XtreamServerInfo> authenticate() async {
     Response<dynamic> raw;
@@ -135,7 +144,7 @@ class XtreamClient {
       final detail = e.error?.toString() ?? e.message ?? '';
       final short = detail.length > 180 ? detail.substring(0, 180) : detail;
       throw XtreamConnectionException(
-          'Impossible de joindre le serveur (${e.type.name}: $short)');
+          'Impossible de joindre le serveur (${e.type.name}: ${_redact(short)})');
     }
     final code = raw.statusCode ?? 0;
     if (code != 200) {

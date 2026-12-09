@@ -500,7 +500,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             // d'une vraie télé, affichée sous la barre de titre.
             if (isLive && _liveOverlayVisible && !_failed)
               Positioned(
-                top: MediaQuery.of(context).padding.top + 56,
+                top: MediaQuery.of(context).padding.top + 96,
                 left: 16,
                 right: 16,
                 child: _OverlayProgram(

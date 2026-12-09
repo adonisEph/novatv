@@ -30,8 +30,19 @@ class CrashReportActivity : ComponentActivity() {
 
         val crashFile = File(filesDir, "leo-crash.txt")
         if (crashFile.exists()) {
-            showReport(crashFile)
-            return
+            val raw = try {
+                crashFile.readText()
+            } catch (_: Throwable) {
+                ""
+            }
+            // Rapport lisible (signal+pc extraits) → l'afficher tel quel.
+            // Sinon le crash natif n'a rien écrit d'exploitable : la trace
+            // de démarrage est bien plus parlante — tomber dans la branche
+            // boot ci-dessous plutôt que montrer « (rapport illisible) ».
+            if (raw.contains("signal:")) {
+                showReport(crashFile)
+                return
+            }
         }
 
         // Trace de démarrage du boot PRÉCÉDENT : si la première frame

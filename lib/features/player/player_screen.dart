@@ -18,11 +18,21 @@ class PlayerArgs {
   final String? overrideUrl; // episodes pass their own URL
   final String? title;
 
+  /// Zap dans le lecteur : la liste de chaînes affichée au moment du choix
+  /// (catégorie/favoris/recherche) et la position de la chaîne choisie.
+  /// Flèches haut/bas (TV) ou boutons ‹ › (téléphone) pour changer de
+  /// chaîne sans repasser par la liste — le comportement TV classique que
+  /// WESOPRO n'a jamais réussi à rendre fluide.
+  final List<StreamItem>? zapList;
+  final int zapIndex;
+
   const PlayerArgs({
     required this.item,
     required this.accountId,
     this.overrideUrl,
     this.title,
+    this.zapList,
+    this.zapIndex = 0,
   });
 }
 
@@ -61,6 +71,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   bool _liveOverlayVisible = true;
   Timer? _liveOverlayTimer;
 
+  late StreamItem _item;
+  late int _zapIndex;
+
+  bool get _canZap =>
+      isLive &&
+      widget.args.zapList != null &&
+      widget.args.zapList!.length > 1;
+
   void _toggleLiveOverlay() {
     setState(() => _liveOverlayVisible = !_liveOverlayVisible);
     _liveOverlayTimer?.cancel();
@@ -72,11 +90,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   }
   Duration _resumePosition = Duration.zero;
 
-  bool get isLive => widget.args.item.type == ContentType.live;
+  bool get isLive => _item.type == ContentType.live;
 
   @override
   void initState() {
     super.initState();
+    _item = widget.args.item;
+    _zapIndex = widget.args.zapIndex;
     _player = Player();
     _controller = VideoController(_player);
     _configureMpv();
@@ -133,7 +153,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
     if (!isLive) {
       final progress = await AppDatabase.progress(widget.args.accountId,
-          widget.args.item.type, widget.args.item.streamId);
+          _item.type, _item.streamId);
       if (progress != null &&
           progress.fraction > 0.02 &&
           progress.fraction < 0.95) {
@@ -178,7 +198,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final account = ref.read(activeAccountProvider);
     if (account == null) return '';
     final repo = CatalogRepository(account);
-    final item = widget.args.item;
+    final item = _item;
     if (isLive &&
         _usedTsFallback &&
         account.type.name == 'xtream' &&
@@ -284,8 +304,8 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final duration = _player.state.duration;
     if (duration.inMilliseconds <= 0) return;
     final progress = WatchProgress(
-      type: widget.args.item.type,
-      streamId: widget.args.item.streamId,
+      type: _item.type,
+      streamId: _item.streamId,
       positionMs: position.inMilliseconds,
       durationMs: duration.inMilliseconds,
       updatedAt: DateTime.now(),
@@ -316,6 +336,34 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     super.dispose();
   }
 
+  /// Zap : changer de chaîne sans quitter le lecteur. Ouvrir un nouveau
+  /// Media remplace le flux en cours dans mpv — pas besoin de stop explicite.
+  /// Les compteurs repartent à zéro : les premières tentatives silencieuses
+  /// absorbent la latence de libération du slot serveur (1 connexion max).
+  void _zap(int delta) {
+    if (!_canZap) return;
+    final list = widget.args.zapList!;
+    var next = (_zapIndex + delta) % list.length;
+    if (next < 0) next += list.length;
+    _zapIndex = next;
+    _stallTimer?.cancel();
+    _stallCheckRunning = false;
+    _retryTimer?.cancel();
+    setState(() {
+      _item = list[_zapIndex];
+      _retryCount = 0;
+      _failed = false;
+      _usedTsFallback = false;
+      _statusMessage = 'Connexion au flux…';
+      _liveOverlayVisible = true;
+    });
+    _liveOverlayTimer?.cancel();
+    _liveOverlayTimer = Timer(const Duration(seconds: 5), () {
+      if (mounted) setState(() => _liveOverlayVisible = false);
+    });
+    _openStream();
+  }
+
   KeyEventResult _handleTvKey(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
     final key = event.logicalKey;
@@ -324,6 +372,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         key == LogicalKeyboardKey.mediaPlayPause) {
       _player.playOrPause();
       return KeyEventResult.handled;
+    }
+    if (_canZap) {
+      if (key == LogicalKeyboardKey.arrowUp ||
+          key == LogicalKeyboardKey.channelUp) {
+        _zap(-1);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown ||
+          key == LogicalKeyboardKey.channelDown) {
+        _zap(1);
+        return KeyEventResult.handled;
+      }
     }
     if (!isLive) {
       if (key == LogicalKeyboardKey.mediaFastForward ||
@@ -342,7 +402,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final title = widget.args.title ?? widget.args.item.name;
+    final title = widget.args.title ?? _item.name;
     return Scaffold(
       backgroundColor: Colors.black,
       body: Focus(
@@ -417,9 +477,34 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                                 fontSize: 11,
                                 fontWeight: FontWeight.bold)),
                       ),
+                      if (_canZap) ...[
+                        const SizedBox(width: 4),
+                        IconButton(
+                          icon: const Icon(Icons.keyboard_arrow_up,
+                              color: Colors.white),
+                          tooltip: 'Chaîne précédente',
+                          onPressed: () => _zap(-1),
+                        ),
+                        IconButton(
+                          icon: const Icon(Icons.keyboard_arrow_down,
+                              color: Colors.white),
+                          tooltip: 'Chaîne suivante',
+                          onPressed: () => _zap(1),
+                        ),
+                      ],
                     ],
                   ),
                 ),
+              ),
+            // Programme en cours dans l'overlay live : l'info qu'on attend
+            // d'une vraie télé, affichée sous la barre de titre.
+            if (isLive && _liveOverlayVisible && !_failed)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 56,
+                left: 16,
+                right: 16,
+                child: _OverlayProgram(
+                    accountId: widget.args.accountId, item: _item),
               ),
             if (_statusMessage != null && !_failed)
               Positioned(
@@ -524,6 +609,44 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// Ligne « programme en cours » dans l'overlay du direct — la même donnée
+/// EPG que dans la liste des chaînes, affichée là où on zappe.
+class _OverlayProgram extends ConsumerWidget {
+  final int accountId;
+  final StreamItem item;
+  const _OverlayProgram({required this.accountId, required this.item});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final key = item.epgChannelId ?? item.streamId;
+    final program = ref.watch(
+        currentProgramProvider((accountId: accountId, channelKey: key)));
+    final p = program.asData?.value;
+    if (p == null) return const SizedBox.shrink();
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.live_tv, color: Colors.white54, size: 16),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              p.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: Colors.white70, fontSize: 13),
+            ),
+          ),
+        ],
       ),
     );
   }

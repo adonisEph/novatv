@@ -281,6 +281,8 @@ class _ChannelListView extends ConsumerWidget {
           item: item,
           accountId: accountId,
           isFavorite: isFav,
+          zapList: visible,
+          zapIndex: index,
         );
       },
     );
@@ -292,11 +294,15 @@ class _ChannelTile extends StatefulWidget {
   final StreamItem item;
   final int accountId;
   final bool isFavorite;
+  final List<StreamItem> zapList;
+  final int zapIndex;
 
   const _ChannelTile({
     required this.item,
     required this.accountId,
     required this.isFavorite,
+    required this.zapList,
+    required this.zapIndex,
   });
 
   @override
@@ -329,7 +335,12 @@ class _ChannelTileState extends State<_ChannelTile> {
           onFocusChange: (f) => setState(() => _focused = f),
           onTap: () {
             context.push('/player',
-                extra: PlayerArgs(item: item, accountId: accountId));
+                extra: PlayerArgs(
+                  item: item,
+                  accountId: accountId,
+                  zapList: widget.zapList,
+                  zapIndex: widget.zapIndex,
+                ));
           },
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

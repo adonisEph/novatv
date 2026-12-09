@@ -31,12 +31,86 @@ class CrashReportActivity : ComponentActivity() {
         val crashFile = File(filesDir, "leo-crash.txt")
         if (crashFile.exists()) {
             showReport(crashFile)
+            return
+        }
+
+        // Trace de démarrage du boot PRÉCÉDENT : si la première frame
+        // Flutter n'y figure pas, l'app n'a jamais réussi à s'afficher —
+        // c'est exactement le cas qu'on veut diagnostiquer. On affiche la
+        // trace AVANT de relancer, pour que l'utilisateur la photographie.
+        val bootFile = BootTracer.bootFile(filesDir)
+        val previousBoot = try {
+            if (bootFile.exists()) bootFile.readText() else ""
+        } catch (_: Throwable) {
+            ""
+        }
+        // Nouvelle trace pour CE démarrage (réinitialise le fichier).
+        BootTracer.init(filesDir)
+        BootTracer.mark("CrashReportActivity.onCreate")
+
+        if (previousBoot.isNotEmpty() &&
+            !previousBoot.contains("premiere frame Flutter affichee")
+        ) {
+            showBootTrace(previousBoot)
         } else {
             openApp()
         }
     }
 
+    private fun showBootTrace(trace: String) {
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(Color.rgb(13, 17, 23))
+            setPadding(48, 48, 48, 48)
+        }
+
+        val title = TextView(this).apply {
+            text = "Léo IPTV — diagnostic de démarrage"
+            setTextColor(Color.WHITE)
+            textSize = 24f
+        }
+        root.addView(title, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val sysinfo = TextView(this).apply {
+            text = "appareil: ${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL} — " +
+                "android ${android.os.Build.VERSION.RELEASE} (sdk ${android.os.Build.VERSION.SDK_INT}) — " +
+                android.os.Build.SUPPORTED_ABIS.joinToString(",")
+            setTextColor(Color.rgb(139, 148, 158))
+            textSize = 13f
+            setPadding(0, 16, 0, 0)
+        }
+        root.addView(sysinfo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val body = TextView(this).apply {
+            text = "Trace du dernier démarrage (la première frame n'apparaît pas — c'est là que ça coince) :\n\n" +
+                trace.take(4000)
+            setTextColor(Color.rgb(255, 200, 87))
+            textSize = 15f
+            setPadding(0, 24, 0, 24)
+        }
+        val scroll = ScrollView(this).apply { addView(body) }
+        root.addView(scroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+
+        val hint = TextView(this).apply {
+            text = "Photographiez cet écran et envoyez la photo — elle dit exactement où le démarrage s'arrête."
+            setTextColor(Color.rgb(139, 148, 158))
+            textSize = 14f
+        }
+        root.addView(hint, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+
+        val button = Button(this).apply {
+            text = "Réessayer le lancement"
+            setOnClickListener { openApp() }
+        }
+        val btnParams = LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT)
+        btnParams.topMargin = 24
+        root.addView(button, btnParams)
+
+        setContentView(root)
+    }
+
     private fun openApp() {
+        BootTracer.mark("forward vers MainActivity")
         startActivity(Intent(this, MainActivity::class.java))
         finish()
     }

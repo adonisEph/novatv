@@ -579,7 +579,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ),
               ),
-            Positioned(
+            // Barre retour+titre permanente : uniquement en VOD. En direct,
+            // l'overlay maison (badge + zap + programme) la remplace — la
+            // superposer créait un titre doublé illisible.
+            if (!isLive)
+              Positioned(
               top: 0,
               left: 0,
               right: 0,

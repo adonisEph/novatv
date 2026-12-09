@@ -124,20 +124,34 @@ class SyncNotifier extends Notifier<SyncStatus> {
       );
       state = SyncStatus(running: false, lastResult: result);
       ref.read(catalogRefreshProvider.notifier).bump();
-      // EPG best-effort, does not block the UI further
-      Future(() async {
-        await repo.syncEpg();
-        // bump() incrémente l'état — un simple invalidate reconstruirait
-        // le notifier avec la même valeur 0 et Riverpod ne notifierait
-        // aucun dépendant (0 == 0) : les programmes ne s'afficheraient
-        // jamais après la première sync.
-        ref.read(epgRefreshProvider.notifier).bump();
-      });
+      syncEpgInBackground(repo);
       return true;
     } catch (e) {
       state = SyncStatus(running: false, error: e.toString());
+      // Même si le catalogue échoue (panel surchargé en prime time…), on
+      // tente quand même le guide TV : il est servi par un endpoint différent
+      // qui répond souvent encore, et un catalogue ancien + programmes frais
+      // vaut mieux que rien.
+      syncEpgInBackground(CatalogRepository(account));
       return false;
     }
+  }
+
+  /// EPG best-effort, découplé du sort du catalogue — ne bloque jamais l'UI.
+  void syncEpgInBackground(CatalogRepository repo) {
+    Future(() async {
+      final ok = await repo.syncEpg();
+      if (ok > 0 && repo.account.id != null) {
+        await AppDatabase.setMeta(
+            'epg_synced_${repo.account.id}',
+            DateTime.now().millisecondsSinceEpoch.toString());
+      }
+      // bump() incrémente l'état — un simple invalidate reconstruirait
+      // le notifier avec la même valeur 0 et Riverpod ne notifierait
+      // aucun dépendant (0 == 0) : les programmes ne s'afficheraient
+      // jamais après la première sync.
+      ref.read(epgRefreshProvider.notifier).bump();
+    });
   }
 }
 
@@ -214,13 +228,31 @@ final autoSyncProvider = FutureProvider<void>((ref) async {
   final ts = int.tryParse(raw ?? '') ?? 0;
   final ageMs = DateTime.now().millisecondsSinceEpoch - ts;
   const staleMs = 12 * 3600 * 1000;
-  if (ts == 0 || ageMs > staleMs) {
-    final sync = ref.read(syncStateProvider.notifier);
+  final catalogStale = ts == 0 || ageMs > staleMs;
+  final sync = ref.read(syncStateProvider.notifier);
+  var catalogQueued = false;
+  if (catalogStale) {
     if (!ref.read(syncStateProvider).running) {
       // fire-and-forget — ne bloque jamais l'UI au démarrage
       Future(() => sync.sync(account));
+      catalogQueued = true;
     }
   }
+  // Le guide TV a son propre rythme : rafraîchi toutes les 24 h, et surtout
+  // rattrapé dès le démarrage s'il n'a jamais abouti — c'est le cas après
+  // une première sync catalogue pendant une panne du serveur EPG, exactement
+  // ce que James a vécu. Sans ça, les programmes n'arriveraient jamais sans
+  // resynchronisation manuelle complète.
+  if (!catalogQueued) {
+    final rawEpg = await AppDatabase.meta('epg_synced_${account.id}');
+    final tsEpg = int.tryParse(rawEpg ?? '') ?? 0;
+    final ageEpg = DateTime.now().millisecondsSinceEpoch - tsEpg;
+    const staleEpgMs = 24 * 3600 * 1000;
+    if (tsEpg == 0 || ageEpg > staleEpgMs) {
+      sync.syncEpgInBackground(CatalogRepository(account));
+    }
+  }
+  // Si le catalogue part en sync, la chaîne sync() déclenchera l'EPG elle-même.
 });
 
 // ---- Family sync (Cloudflare worker) --------------------------------------

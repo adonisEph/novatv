@@ -53,11 +53,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
   Timer? _retryTimer;
 
   int _retryCount = 0;
-  static const _maxRetries = 4;
+  static const _maxRetries = 5;
   String? _statusMessage;
   bool _failed = false;
   bool _usedTsFallback = false;
   bool _stallCheckRunning = false;
+  bool _liveOverlayVisible = true;
+  Timer? _liveOverlayTimer;
+
+  void _toggleLiveOverlay() {
+    setState(() => _liveOverlayVisible = !_liveOverlayVisible);
+    _liveOverlayTimer?.cancel();
+    if (_liveOverlayVisible) {
+      _liveOverlayTimer = Timer(const Duration(seconds: 4), () {
+        if (mounted) setState(() => _liveOverlayVisible = false);
+      });
+    }
+  }
   Duration _resumePosition = Duration.zero;
 
   bool get isLive => widget.args.item.type == ContentType.live;
@@ -84,9 +96,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         await platform.setProperty('demuxer-max-bytes', '80MiB');
         await platform.setProperty('demuxer-max-back-bytes', '30MiB');
         if (isLive) {
-          // Live TV: prefer low latency over deep buffering.
+          // Live TV: prefer low latency over deep buffering. Timeout plus
+          // court qu'en VOD : au zapping, un flux qui n'a pas démarré en 10 s
+          // est presque toujours bloqué côté slot serveur (1 connexion max) —
+          // mieux vaut retenter vite que patienter.
           await platform.setProperty('cache-secs', '5');
           await platform.setProperty('hr-seek', 'no');
+          await platform.setProperty('network-timeout', '10');
         }
       }
     } catch (_) {
@@ -105,6 +121,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       if (playing && mounted && !_failed) {
         setState(() => _statusMessage = null);
         _retryCount = 0;
+        // Dès que l'image tourne en direct, l'overlay s'efface tout seul.
+        if (isLive && _liveOverlayVisible) {
+          _liveOverlayTimer?.cancel();
+          _liveOverlayTimer = Timer(const Duration(seconds: 4), () {
+            if (mounted) setState(() => _liveOverlayVisible = false);
+          });
+        }
       }
     });
 
@@ -169,7 +192,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     final url = _currentUrl();
     if (url.isEmpty) return;
     setState(() {
-      _statusMessage = _retryCount == 0
+      _statusMessage = _retryCount <= 3
           ? 'Connexion au flux…'
           : 'Reconnexion (${_retryCount}/$_maxRetries)…';
       _failed = false;
@@ -197,9 +220,20 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     }
     _retryCount++;
     setState(() =>
-        _statusMessage = 'Reconnexion (${_retryCount}/$_maxRetries)…');
+        // Les 3 premières tentatives restent silencieuses : au zapping, le
+        // slot de connexion serveur met quelques secondes à se libérer et
+        // les échecs font partie du fonctionnement normal — afficher un
+        // compteur d'erreur ici donnerait l'impression que l'app est malade
+        // alors que tout va bien. Le compteur n'apparaît que si la situation
+        // est vraiment anormale.
+        _statusMessage = _retryCount <= 3
+            ? 'Connexion au flux…'
+            : 'Reconnexion (${_retryCount}/$_maxRetries)…');
     _retryTimer?.cancel();
-    _retryTimer = Timer(Duration(seconds: 2 * _retryCount), () {
+    // Cadence resserrée (2/2/3/4 s) : plus le cycle est court, plus le
+    // zap paraît rapide une fois le slot libéré côté serveur.
+    final delaySeconds = _retryCount <= 2 ? 2 : _retryCount + 0;
+    _retryTimer = Timer(Duration(seconds: delaySeconds), () {
       if (!mounted || _failed) return;
       // Dès la 2e failure d'une chaîne Xtream, essayer la variante TS —
       // beaucoup de panels servent mal l'un des deux formats, et chaque
@@ -273,6 +307,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _progressTimer?.cancel();
     _stallTimer?.cancel();
     _retryTimer?.cancel();
+    _liveOverlayTimer?.cancel();
     _errorSub?.cancel();
     _playingSub?.cancel();
     _saveProgress();
@@ -316,12 +351,76 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         child: Stack(
           fit: StackFit.expand,
           children: [
-            Video(
-              controller: _controller,
-              controls: isLive
-                  ? AdaptiveVideoControls
-                  : MaterialVideoControls,
+            // En direct : pas de contrôles matériels — leur barre de
+            // progression n'a aucun sens sur un flux sans fin et affichait
+            // des valeurs incohérentes (retour de James). À la place, un
+            // overlay minimaliste maison (titre + badge EN DIRECT) qui
+            // s'affiche au tap et s'efface tout seul.
+            GestureDetector(
+              onTap: isLive ? _toggleLiveOverlay : null,
+              child: Video(
+                controller: _controller,
+                controls: isLive ? NoVideoControls : MaterialVideoControls,
+              ),
             ),
+            if (isLive && _liveOverlayVisible)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: Container(
+                  padding: EdgeInsets.only(
+                    top: MediaQuery.of(context).padding.top + 8,
+                    left: 8,
+                    right: 16,
+                    bottom: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.75),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back,
+                            color: Colors.white),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: Colors.redAccent,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: const Text('EN DIRECT',
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.bold)),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             if (_statusMessage != null && !_failed)
               Positioned(
                 top: 56,

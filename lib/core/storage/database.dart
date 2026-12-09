@@ -292,14 +292,21 @@ class AppDatabase {
       var batch = txn.batch();
       var count = 0;
       await for (final p in programs) {
-        batch.insert('epg', {
-          'account_id': accountId,
-          'channel_key': p.channelKey,
-          'start': p.start.millisecondsSinceEpoch,
-          'stop': p.stop.millisecondsSinceEpoch,
-          'title': p.title,
-          'descr': p.description,
-        });
+        // OR IGNORE : les flux XMLTV fournisseurs contiennent souvent des
+        // programmes en double (même chaîne + même horaire) — sans ça, UNE
+        // seule collision annule la transaction entière et le guide reste
+        // vide malgré 200 000 programmes valides (bug vu en réel).
+        batch.insert(
+            'epg',
+            {
+              'account_id': accountId,
+              'channel_key': p.channelKey,
+              'start': p.start.millisecondsSinceEpoch,
+              'stop': p.stop.millisecondsSinceEpoch,
+              'title': p.title,
+              'descr': p.description,
+            },
+            conflictAlgorithm: ConflictAlgorithm.ignore);
         if (++count >= 500) {
           await batch.commit(noResult: true);
           batch = txn.batch();

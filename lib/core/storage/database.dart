@@ -317,6 +317,86 @@ class AppDatabase {
     });
   }
 
+
+  /// Auto-matching EPG par nom : les fournisseurs lient rarement toutes
+  /// leurs chaînes au guide (ex : les bouquets africains rediffusent les
+  /// chaînes françaises sans jamais renseigner epg_channel_id). Le flux
+  /// XMLTV contient pourtant ces chaînes sous des clés suffixées pays
+  /// (france2.fr, tf1.fr…). On apparie par nom normalisé en exigeant une
+  /// cohérence de pays — un programme du mauvais pays serait pire que
+  /// l'absence de programme.
+  static Future<int> matchEpgByName(int accountId) async {
+    final db = await instance();
+    final keyRows = await db.rawQuery(
+        'SELECT DISTINCT channel_key FROM epg WHERE account_id = ?',
+        [accountId]);
+    if (keyRows.isEmpty) return 0;
+
+    // Index : nom normalisé -> {tld: clé}
+    final index = <String, Map<String, String>>{};
+    for (final r in keyRows) {
+      final key = r['channel_key'] as String;
+      final tldMatch = RegExp(r'\.([a-z]{2,3})$').firstMatch(key.toLowerCase());
+      final tld = tldMatch?.group(1) ?? '?';
+      final nk = normalizeEpgName(key, stripTld: true);
+      if (nk.isEmpty) continue;
+      index.putIfAbsent(nk, () => {})[tld] = key;
+    }
+
+    final streamRows = await db.rawQuery(
+        "SELECT stream_id, name FROM streams WHERE account_id = ? AND type = 'live' "
+        "AND (epg_channel_id IS NULL OR epg_channel_id = '')",
+        [accountId]);
+
+    const francophone = {'fr', 'be', 'ch', 'ca'};
+    final updates = <int, String>{};
+    for (final r in streamRows) {
+      final sid = r['stream_id'] as int;
+      final name = r['name'] as String;
+      final nk = normalizeEpgName(name);
+      final entries = index[nk];
+      if (entries == null) continue;
+      final country = streamCountryPrefix(name);
+      String? chosen;
+      if (entries.length == 1) {
+        final tld = entries.keys.first;
+        // Pays francophone : on exige une clé francophone. Autre pays :
+        // on exige son propre tld. Pas de faux programmes.
+        if (country == 'af' || country == 'fr' || country == 'be' || country == 'ch') {
+          if (francophone.contains(tld)) chosen = entries.values.first;
+        } else if (country.isEmpty || tld == country || tld == '?') {
+          chosen = entries.values.first;
+        }
+      } else {
+        // Plusieurs pays candidats : ordre de préférence strict.
+        final prefs = (country == 'af' || country == 'fr')
+            ? const ['fr', 'be', 'ch', 'ca']
+            : [country, 'fr'];
+        for (final p in prefs) {
+          if (entries.containsKey(p)) {
+            chosen = entries[p];
+            break;
+          }
+        }
+      }
+      if (chosen != null) updates[sid] = chosen;
+    }
+    if (updates.isEmpty) return 0;
+
+    var count = 0;
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      updates.forEach((sid, key) {
+        batch.rawUpdate(
+            "UPDATE streams SET epg_channel_id = ? WHERE account_id = ? AND type = 'live' AND stream_id = ?",
+            [key, accountId, sid]);
+        count++;
+      });
+      await batch.commit(noResult: true);
+    });
+    return count;
+  }
+
   static Future<List<EpgProgram>> epgForChannel(
       int accountId, String channelKey,
       {DateTime? from, DateTime? to}) async {
@@ -513,4 +593,45 @@ SELECT p.type AS ptype, p.stream_id AS psid, p.position_ms,
         await db.query('meta', where: 'key = ?', whereArgs: [key]);
     return rows.isEmpty ? null : rows.first['value'] as String?;
   }
+}
+
+
+/// Normalisation partagée du matching EPG : minuscules, sans accents,
+/// préfixes pays en cascade retirés, tokens qualité retirés, alnum seul.
+String normalizeEpgName(String raw, {bool stripTld = false}) {
+  var s = raw.toLowerCase();
+  if (stripTld) s = s.replaceFirst(RegExp(r'\.[a-z]{2,3}$'), '');
+  s = stripEpgAccents(s);
+  s = s.replaceFirst(RegExp(r'^[^a-z0-9]+'), '');
+  for (var i = 0; i < 3; i++) {
+    final s2 = s.replaceFirst(RegExp(r'^[a-z]{2}\s*[-|]\s*'), '');
+    if (s2 == s) break;
+    s = s2;
+  }
+  s = s.replaceAll(
+      RegExp(r'\b(fhd|uhd|hd|sd|hevc|h265|h264|4k|1080p|720p)\b'), '');
+  s = s.replaceAll(RegExp(r'[^a-z0-9]'), '');
+  return s;
+}
+
+String stripEpgAccents(String s) {
+  const map = {
+    'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+    'à': 'a', 'â': 'a', 'ä': 'a',
+    'ù': 'u', 'û': 'u', 'ü': 'u',
+    'ô': 'o', 'ö': 'o',
+    'î': 'i', 'ï': 'i',
+    'ç': 'c', 'ñ': 'n',
+  };
+  final buf = StringBuffer();
+  for (final ch in s.split('')) {
+    buf.write(map[ch] ?? ch);
+  }
+  return buf.toString();
+}
+
+/// Préfixe pays d'un nom de chaîne (« AF - FRANCE 2 » → 'af'), vide sinon.
+String streamCountryPrefix(String name) {
+  final m = RegExp(r'^\W*([A-Za-z]{2})\s*[-|]\s*').firstMatch(name);
+  return m?.group(1)?.toLowerCase() ?? '';
 }

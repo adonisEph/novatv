@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        BootTracer.mark("MainActivity detruit")
         heartbeatHandler.removeCallbacks(heartbeat)
         super.onDestroy()
     }

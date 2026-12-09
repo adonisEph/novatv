@@ -252,6 +252,10 @@ class CatalogRepository {
       // soit la taille du flux — vital sur les box à 1-2 Go de RAM.
       final programs = XmltvParser.parseFile(tmp.path);
       await AppDatabase.replaceEpg(account.id!, programs);
+      onProgress?.call('Association des programmes aux chaînes…');
+      final matched = await AppDatabase.matchEpgByName(account.id!);
+      // ignore: avoid_print
+      print('[LEO-EPG] $matched chaînes appariées au guide par nom');
       return 1; // succès — le décompte exact serait coûteux à produire
     } catch (e) {
       // ignore: avoid_print

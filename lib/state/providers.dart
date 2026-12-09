@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../core/data/catalog_repository.dart';
 import '../core/models/account.dart';
 import '../core/models/content.dart';
+import '../core/parental/parental.dart';
 import '../core/storage/database.dart';
 import '../core/sync/sync_client.dart';
 
@@ -171,6 +172,51 @@ class EpgRefreshNotifier extends Notifier<int> {
   void bump() => state++;
 }
 
+// ---- Contrôle parental ----------------------------------------------------
+
+/// État du verrou parental — rechargé depuis les prefs à chaque bump.
+/// Les listes le surveillent : activer/désactiver masque ou révèle le
+/// contenu adulte instantanément partout.
+final parentalProvider =
+    NotifierProvider<ParentalNotifier, bool>(ParentalNotifier.new);
+
+class ParentalNotifier extends Notifier<bool> {
+  @override
+  bool build() {
+    _load();
+    return false;
+  }
+
+  Future<void> _load() async {
+    final enabled = await ParentalControl.isEnabled();
+    if (enabled != state) state = enabled;
+  }
+
+  Future<void> enable(String pin) async {
+    await ParentalControl.enable(pin);
+    state = true;
+  }
+
+  Future<bool> disable(String pin) async {
+    final ok = await ParentalControl.disable(pin);
+    if (ok) state = false;
+    return ok;
+  }
+}
+
+/// Ids des catégories adultes par type de contenu — recalculé quand le
+/// catalogue ou le verrou changent.
+final adultCategoryIdsProvider = FutureProvider.autoDispose
+    .family<Set<String>, ({int accountId, ContentType type})>((ref, q) async {
+  ref.watch(catalogRefreshProvider);
+  if (!ref.watch(parentalProvider)) return {};
+  final cats = await AppDatabase.categories(q.accountId, q.type);
+  return {
+    for (final c in cats)
+      if (ParentalControl.isAdultCategoryName(c.name)) c.id,
+  };
+});
+
 // ---- Catalog queries ------------------------------------------------------
 
 typedef CatalogQuery = ({
@@ -184,14 +230,25 @@ final categoriesProvider = FutureProvider.autoDispose
     .family<List<Category>, ({int accountId, ContentType type})>(
         (ref, q) async {
   ref.watch(catalogRefreshProvider);
-  return AppDatabase.categories(q.accountId, q.type);
+  final cats = await AppDatabase.categories(q.accountId, q.type);
+  if (!ref.watch(parentalProvider)) return cats;
+  return cats
+      .where((c) => !ParentalControl.isAdultCategoryName(c.name))
+      .toList();
 });
 
 final streamsProvider = FutureProvider.autoDispose
     .family<List<StreamItem>, CatalogQuery>((ref, q) async {
   ref.watch(catalogRefreshProvider);
-  return AppDatabase.streams(q.accountId, q.type,
+  final items = await AppDatabase.streams(q.accountId, q.type,
       categoryId: q.categoryId, search: q.search);
+  if (!ref.watch(parentalProvider)) return items;
+  final adultIds =
+      await ref.watch(adultCategoryIdsProvider((accountId: q.accountId, type: q.type)).future);
+  if (adultIds.isEmpty) return items;
+  return items
+      .where((i) => i.categoryId == null || !adultIds.contains(i.categoryId))
+      .toList();
 });
 
 final streamCountProvider = FutureProvider.autoDispose

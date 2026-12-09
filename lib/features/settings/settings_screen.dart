@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../state/providers.dart';
 import '../../core/theme.dart';
+import 'parental_settings_section.dart';
 import 'sync_settings_section.dart';
 
 class SettingsScreen extends ConsumerWidget {
@@ -166,6 +167,8 @@ class SettingsScreen extends ConsumerWidget {
           ],
           const SizedBox(height: 24),
           const CacheSettingsSection(),
+          const SizedBox(height: 24),
+          const ParentalSettingsSection(),
           const SizedBox(height: 24),
           const SyncSettingsSection(),
           const SizedBox(height: 24),

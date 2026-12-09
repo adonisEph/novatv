@@ -108,12 +108,22 @@ class SyncNotifier extends Notifier<SyncStatus> {
   Future<bool> sync(Account account) async {
     if (state.running) return false;
     state = const SyncStatus(running: true, step: 'Connexion…');
+    // La sync streaming insère par lots pendant plusieurs minutes : on
+    // rafraîchit les listes périodiquement pour que le catalogue se remplisse
+    // sous les yeux de l'utilisateur au lieu d'attendre la fin.
+    var progressTicks = 0;
     try {
       final repo = CatalogRepository(account);
       final result = await repo.syncCatalog(
-        onProgress: (step) => state = SyncStatus(running: true, step: step),
+        onProgress: (step) {
+          state = SyncStatus(running: true, step: step);
+          if (++progressTicks % 20 == 0) {
+            ref.read(catalogRefreshProvider.notifier).bump();
+          }
+        },
       );
       state = SyncStatus(running: false, lastResult: result);
+      ref.read(catalogRefreshProvider.notifier).bump();
       // EPG best-effort, does not block the UI further
       Future(() async {
         await repo.syncEpg();
@@ -130,6 +140,12 @@ class SyncNotifier extends Notifier<SyncStatus> {
     }
   }
 }
+
+/// Bumped whenever catalog data changes (streaming sync batches, completion)
+/// so list queries re-run — même mécanisme que l'EPG : invalidate seul serait
+/// sans effet sur un état reconstruit à l'identique.
+final catalogRefreshProvider = NotifierProvider<EpgRefreshNotifier, int>(
+    EpgRefreshNotifier.new);
 
 /// Bumped whenever EPG data changes so dependent queries re-run.
 final epgRefreshProvider = NotifierProvider<EpgRefreshNotifier, int>(
@@ -153,17 +169,20 @@ typedef CatalogQuery = ({
 final categoriesProvider = FutureProvider.autoDispose
     .family<List<Category>, ({int accountId, ContentType type})>(
         (ref, q) async {
+  ref.watch(catalogRefreshProvider);
   return AppDatabase.categories(q.accountId, q.type);
 });
 
 final streamsProvider = FutureProvider.autoDispose
     .family<List<StreamItem>, CatalogQuery>((ref, q) async {
+  ref.watch(catalogRefreshProvider);
   return AppDatabase.streams(q.accountId, q.type,
       categoryId: q.categoryId, search: q.search);
 });
 
 final streamCountProvider = FutureProvider.autoDispose
     .family<int, ({int accountId, ContentType type})>((ref, q) async {
+  ref.watch(catalogRefreshProvider);
   return AppDatabase.streamCount(q.accountId, q.type);
 });
 

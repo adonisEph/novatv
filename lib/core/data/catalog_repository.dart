@@ -3,6 +3,7 @@ import 'package:dio/dio.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../m3u/m3u_parser.dart';
+import '../net/iptv_headers.dart';
 import '../m3u/xmltv_parser.dart';
 import '../models/account.dart';
 import '../models/content.dart';
@@ -38,7 +39,7 @@ class CatalogRepository {
               // Première sync d'un gros catalogue sur Wi-Fi lent :
               // les JSON fournisseurs atteignent 20-30 Mo.
               receiveTimeout: const Duration(minutes: 3),
-              headers: {'User-Agent': 'LeoIPTV/1.0'},
+              headers: iptvHttpHeaders(),
             ));
 
   XtreamClient get xtream => XtreamClient(

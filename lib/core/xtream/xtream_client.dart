@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:dio/dio.dart';
 
 import '../models/content.dart';
+import '../net/iptv_headers.dart';
 
 /// Thrown when the panel rejects the credentials or the account expired.
 class XtreamAuthException implements Exception {
@@ -59,7 +60,7 @@ class XtreamClient {
             Dio(BaseOptions(
               connectTimeout: const Duration(seconds: 10),
               receiveTimeout: const Duration(seconds: 30),
-              headers: {'User-Agent': 'LeoIPTV/1.0'},
+              headers: iptvHttpHeaders(),
               validateStatus: (_) => true,
             ));
 

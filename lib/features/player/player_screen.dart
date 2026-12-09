@@ -8,6 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 
 import '../../core/data/catalog_repository.dart';
 import '../../core/models/content.dart';
+import '../../core/net/iptv_headers.dart';
 import '../../core/storage/database.dart';
 import '../../state/providers.dart';
 
@@ -174,7 +175,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _failed = false;
     });
     try {
-      await _player.open(Media(url), play: true);
+      // Les panels IPTV filtrent souvent les flux par User-Agent : on envoie
+      // celui attendu par le fournisseur, comme tout client IPTV tiers.
+      await _player.open(
+        Media(url, httpHeaders: iptvHttpHeaders()),
+        play: true,
+      );
       if (_resumePosition > Duration.zero) {
         await _player.seek(_resumePosition);
         _resumePosition = Duration.zero;

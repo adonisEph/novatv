@@ -192,11 +192,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   void _scheduleReconnect() {
     if (_retryCount >= _maxRetries) {
-      setState(() {
-        _failed = true;
-        _statusMessage =
-            'Le flux ne répond pas après $_maxRetries tentatives.';
-      });
+      _diagnoseFailure();
       return;
     }
     _retryCount++;
@@ -205,12 +201,46 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _retryTimer?.cancel();
     _retryTimer = Timer(Duration(seconds: 2 * _retryCount), () {
       if (!mounted || _failed) return;
-      // On the 3rd failure of a live Xtream stream, try the TS variant —
-      // many panels serve one or the other badly.
-      if (isLive && _retryCount == 3 && !_usedTsFallback) {
+      // Dès la 2e failure d'une chaîne Xtream, essayer la variante TS —
+      // beaucoup de panels servent mal l'un des deux formats, et chaque
+      // tentative coûte 15-20 s à l'utilisateur.
+      if (isLive && _retryCount == 2 && !_usedTsFallback) {
         _usedTsFallback = true;
       }
       _openStream();
+    });
+  }
+
+  /// Quand toutes les tentatives échouent, on sonde l'API du fournisseur
+  /// pour distinguer les deux cas qui comptent pour l'utilisateur :
+  /// « le serveur est en panne/surchargé — ce n'est pas toi » (fréquent en
+  /// heure de pointe chez ces fournisseurs) ou « le serveur répond mais ce
+  /// flux précis est mort ».
+  Future<void> _diagnoseFailure() async {
+    if (!mounted) return;
+    setState(() {
+      _failed = true;
+      _statusMessage = 'Diagnostic du serveur…';
+    });
+    var serverAlive = false;
+    try {
+      final account = ref.read(activeAccountProvider);
+      if (account != null && account.type.name == 'xtream') {
+        final repo = CatalogRepository(account);
+        await repo.xtream.authenticate().timeout(const Duration(seconds: 6));
+        serverAlive = true;
+      }
+    } catch (_) {
+      serverAlive = false;
+    }
+    if (!mounted) return;
+    setState(() {
+      _failed = true;
+      _statusMessage = serverAlive
+          ? 'Ce flux ne répond pas après $_maxRetries tentatives. '
+              'Le serveur répond — la chaîne est peut-être temporairement morte.'
+          : 'Le serveur du fournisseur ne répond plus du tout en ce moment. '
+              'Cela arrive souvent aux heures de pointe — réessaie dans un moment.';
     });
   }
 

@@ -247,12 +247,15 @@ class CatalogRepository {
       if (!await tmp.exists() || await tmp.length() == 0) return 0;
 
       onProgress?.call('Analyse du guide TV…');
-      final content = await tmp.readAsString();
-      // Parsing streaming (pas de DOM) + insertion batchée au fil de l'eau.
-      final programs = XmltvParser.parseStream(content);
+      // Parsing directement depuis le fichier, bloc par bloc : contrairement
+      // à readAsString, la mémoire reste bornée à quelques Mo quelle que
+      // soit la taille du flux — vital sur les box à 1-2 Go de RAM.
+      final programs = XmltvParser.parseFile(tmp.path);
       await AppDatabase.replaceEpg(account.id!, programs);
       return 1; // succès — le décompte exact serait coûteux à produire
-    } catch (_) {
+    } catch (e) {
+      // ignore: avoid_print
+      print('[LEO-EPG] échec sync guide TV: $e');
       return 0; // EPG is best-effort
     } finally {
       try {

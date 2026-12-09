@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:xml/xml.dart';
 import 'package:xml/xml_events.dart';
 
@@ -116,6 +119,105 @@ class XmltvParser {
       }
     } catch (_) {
       // XML corrompu : on garde ce qui a été lu — jamais de crash.
+    }
+  }
+
+  /// Parses an XMLTV file directly from disk, block by block — the only
+  /// memory-safe option for provider feeds of 50-300 Mo. Reads in chunks,
+  /// extracts complete `<programme>…</programme>` blocks and parses each as
+  /// an XML fragment (entities and CDATA handled by the xml package).
+  /// Peak memory stays bounded to a few Mo regardless of file size.
+  static Stream<EpgProgram> parseFile(String path) async* {
+    const openTag = '<programme';
+    const closeTag = '</programme>';
+    final buf = StringBuffer();
+
+    await for (final chunk in File(path)
+        .openRead()
+        .cast<List<int>>()
+        .transform(utf8.decoder)) {
+      buf.write(chunk);
+      final text = buf.toString();
+      var searchFrom = 0;
+
+      // Extract every complete block available in the current buffer.
+      while (true) {
+        final open = text.indexOf(openTag, searchFrom);
+        if (open < 0) {
+          // No new block start: keep only the tail that could still be the
+          // beginning of a partial '<programme' split across chunks.
+          final tail = text.length - searchFrom > openTag.length
+              ? text.substring(text.length - openTag.length)
+              : text.substring(searchFrom.clamp(0, text.length));
+          buf
+            ..clear()
+            ..write(tail);
+          break;
+        }
+        // Guard: '<programmes' or similar must not match — next char must
+        // be whitespace or '>'.
+        final after = open + openTag.length;
+        if (after < text.length) {
+          final c = text.codeUnitAt(after);
+          final okSep = c == 32 || c == 62 || c == 9 || c == 10 || c == 13;
+          if (!okSep) {
+            searchFrom = after;
+            continue;
+          }
+        }
+        final close = text.indexOf(closeTag, after);
+        if (close < 0) {
+          // Incomplete block — keep the buffer from its start onwards and
+          // wait for the next chunk. Cap pathological growth on corrupt
+          // input so memory stays bounded no matter what.
+          final tail = text.substring(open);
+          buf
+            ..clear()
+            ..write(tail.length > 4 * 1024 * 1024 ? '' : tail);
+          break;
+        }
+        final end = close + closeTag.length;
+        final program = _parseProgrammeBlock(text.substring(open, end));
+        if (program != null) yield program;
+        searchFrom = end;
+      }
+    }
+
+    // Flush: parse whatever complete blocks remain in the tail buffer.
+    final rest = buf.toString();
+    var pos = 0;
+    while (true) {
+      final open = rest.indexOf(openTag, pos);
+      if (open < 0) break;
+      final close = rest.indexOf(closeTag, open);
+      if (close < 0) break;
+      final end = close + closeTag.length;
+      final program = _parseProgrammeBlock(rest.substring(open, end));
+      if (program != null) yield program;
+      pos = end;
+    }
+  }
+
+  static EpgProgram? _parseProgrammeBlock(String block) {
+    try {
+      final doc = XmlDocument.parse(block);
+      final p = doc.rootElement;
+      final channel = p.getAttribute('channel');
+      final start = _parseTime(p.getAttribute('start'));
+      final stop = _parseTime(p.getAttribute('stop'));
+      if (channel == null || start == null || stop == null) return null;
+      final title = p.findElements('title').firstOrNull?.innerText.trim() ?? '';
+      if (title.isEmpty) return null;
+      final desc = p.findElements('desc').firstOrNull?.innerText.trim() ?? '';
+      return EpgProgram(
+        channelKey: channel,
+        start: start,
+        stop: stop,
+        title: title,
+        description: desc.isEmpty ? null : desc,
+      );
+    } catch (_) {
+      return null; // un bloc corrompu ne doit jamais arrêter le reste
     }
   }
 

@@ -59,6 +59,31 @@ class SeriesDetailScreen extends ConsumerWidget {
         error: (e, _) => Center(child: Text('Erreur: $e')),
         data: (info) {
           if (info == null) {
+            if (account.type == AccountType.xtream) {
+              // Xtream series are never directly playable — only episodes
+              // are. A null here means the info fetch failed (surcharge
+              // serveur, réseau…) : montrer une erreur honnête plutôt
+              // qu'un bouton Regarder qui mènerait à un flux mort.
+              return Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Padding(
+                      padding: EdgeInsets.all(16),
+                      child: Text(
+                          'Impossible de charger les épisodes — le serveur ne répond pas. Réessaie dans un moment.',
+                          textAlign: TextAlign.center),
+                    ),
+                    FilledButton.icon(
+                      onPressed: () => ref.invalidate(_seriesInfoProvider(
+                          (account: account, streamId: item.streamId))),
+                      icon: const Icon(Icons.refresh),
+                      label: const Text('Réessayer'),
+                    ),
+                  ],
+                ),
+              );
+            }
             // M3U series entries play directly
             return Center(
               child: FilledButton.icon(

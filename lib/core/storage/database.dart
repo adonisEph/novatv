@@ -280,14 +280,18 @@ class AppDatabase {
 
   // ---- EPG ---------------------------------------------------------------
 
+  /// Replaces the EPG atomically from a program stream. Consumed lazily so
+  /// memory stays bounded even for hundreds of thousands of programs; the
+  /// single transaction means a mid-stream failure rolls back and keeps the
+  /// previous EPG intact instead of leaving a half-empty guide.
   static Future<void> replaceEpg(
-      int accountId, Iterable<EpgProgram> programs) async {
+      int accountId, Stream<EpgProgram> programs) async {
     final db = await instance();
     await db.transaction((txn) async {
       await txn.delete('epg', where: 'account_id = ?', whereArgs: [accountId]);
       var batch = txn.batch();
       var count = 0;
-      for (final p in programs) {
+      await for (final p in programs) {
         batch.insert('epg', {
           'account_id': accountId,
           'channel_key': p.channelKey,

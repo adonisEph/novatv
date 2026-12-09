@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:leo_iptv/core/m3u/m3u_parser.dart';
 import 'package:leo_iptv/core/m3u/xmltv_parser.dart';
@@ -164,6 +165,37 @@ http://x.tv/valid.m3u8
     expect(streamed.last.description, isNull);
     final corrupt = XmltvParser.parseStream('<tv><programme start=').toList();
     expect(corrupt, isEmpty);
+  });
+
+  test('XmltvParser.parseFile streams programmes from disk', () async {
+    final tmp = File(
+        '${Directory.systemTemp.path}/xmltv-parsefile-test-${DateTime.now().microsecondsSinceEpoch}.xml');
+    // Blocs variés : CDATA, entités, desc manquante, programme invalide —
+    // et volontairement du contenu avant/après pour tester le scan de blocs.
+    await tmp.writeAsString('''<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE tv SYSTEM "xmltv.dtd">
+<tv generator-info-name="test">
+<channel id="tf1.fr"><display-name>TF1</display-name></channel>
+<programme start="20251210200000 +0100" stop="20251210210000 +0100" channel="tf1.fr">
+<title lang="fr"><![CDATA[Film & « action »]]></title>
+<desc lang="fr">Un film avec des accents éèê et une longue description</desc>
+</programme>
+<programme start="20251210210000 +0100" stop="20251210220000 +0100" channel="m6.fr">
+<title>Autre émission</title>
+</programme>
+<programme start="BAD" stop="20251210220000 +0100" channel="broken.fr">
+<title>Jamais émis — start invalide</title>
+</programme>
+</tv>''');
+    final programs = await XmltvParser.parseFile(tmp.path).toList();
+    await tmp.delete();
+    expect(programs, hasLength(2));
+    expect(programs.first.channelKey, 'tf1.fr');
+    expect(programs.first.title, contains('action'));
+    expect(programs.first.title, contains('&'));
+    expect(programs.first.description, contains('accents éèê'));
+    expect(programs.last.channelKey, 'm6.fr');
+    expect(programs.last.description, isNull);
   });
 
   group('Xtream stream URL building', () {

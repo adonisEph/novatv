@@ -242,25 +242,134 @@ class XtreamClient {
     if (decoded is! List) return [];
     final out = <StreamItem>[];
     for (final s in decoded) {
-      if (s is! Map) continue;
-      final id = s['stream_id'] ?? s['series_id'];
-      final name = s['name'];
-      if (id == null || name == null || name.toString().trim().isEmpty) {
-        continue; // skip corrupt entries instead of failing the whole list
-      }
-      out.add(StreamItem(
-        streamId: _s(id),
-        type: type,
-        name: _s(name),
-        logoUrl: (s['stream_icon'] ?? s['cover'])?.toString(),
-        categoryId: s['category_id']?.toString(),
-        containerExtension: s['container_extension']?.toString(),
-        rating: _rating(s['rating_5based'] ?? s['rating']),
-        epgChannelId: s['epg_channel_id']?.toString(),
-      ));
+      final item = _streamItemFromJson(s, type);
+      if (item != null) out.add(item);
     }
     return out;
   }
+
+  StreamItem? _streamItemFromJson(dynamic s, ContentType type) {
+    if (s is! Map) return null;
+    final id = s['stream_id'] ?? s['series_id'];
+    final name = s['name'];
+    if (id == null || name == null || name.toString().trim().isEmpty) {
+      return null; // skip corrupt entries instead of failing the whole list
+    }
+    return StreamItem(
+      streamId: _s(id),
+      type: type,
+      name: _s(name),
+      logoUrl: (s['stream_icon'] ?? s['cover'])?.toString(),
+      categoryId: s['category_id']?.toString(),
+      containerExtension: s['container_extension']?.toString(),
+      rating: _rating(s['rating_5based'] ?? s['rating']),
+      epgChannelId: s['epg_channel_id']?.toString(),
+    );
+  }
+
+  /// Émet un à un les objets d'une réponse JSON de type tableau, au fil de
+  /// l'arrivée des octets — sans jamais matérialiser la réponse entière.
+  ///
+  /// Vital ici : les catalogues fournisseurs pèsent 50 à 100+ Mo de JSON par
+  /// endpoint (160 000+ films…), de quoi saturer la mémoire d'une box TV si
+  /// on décodait tout d'un coup. Le parseur suit la profondeur d'accolades en
+  /// tenant compte des chaînes de caractères et des échappements.
+  Stream<dynamic> _streamJsonArray(String url) async* {
+    Response<ResponseBody> raw;
+    try {
+      raw = await _dio.get<ResponseBody>(
+        url,
+        options: Options(
+          responseType: ResponseType.stream,
+          // les catalogues pèsent jusqu'à 100 Mo — le serveur met des minutes
+          receiveTimeout: const Duration(minutes: 10),
+        ),
+      );
+    } on DioException catch (e) {
+      throw XtreamConnectionException(
+          'Erreur réseau: ${e.message ?? e.type.name}');
+    }
+    final code = raw.statusCode ?? 0;
+    if (code != 200) {
+      throw XtreamConnectionException('Le serveur a répondu HTTP $code');
+    }
+    final bodyStream = raw.data?.stream;
+    if (bodyStream == null) return;
+
+    var depth = 0;
+    var inString = false;
+    var escape = false;
+    var inObject = false;
+    final buf = StringBuffer();
+
+    await for (final chunk
+        in bodyStream.cast<List<int>>().transform(utf8.decoder)) {
+      for (var i = 0; i < chunk.length; i++) {
+        final ch = chunk[i];
+        if (!inObject) {
+          // Tout ce qui précède le premier '{' (crochet d'ouverture,
+          // virgules, espaces) est ignoré.
+          if (ch == '{') {
+            inObject = true;
+            depth = 1;
+            buf.write(ch);
+          }
+          continue;
+        }
+        if (inString) {
+          buf.write(ch);
+          if (escape) {
+            escape = false;
+          } else if (ch == '\\') {
+            escape = true;
+          } else if (ch == '"') {
+            inString = false;
+          }
+          continue;
+        }
+        if (ch == '"') {
+          inString = true;
+          buf.write(ch);
+        } else if (ch == '{' || ch == '[') {
+          depth++;
+          buf.write(ch);
+        } else if (ch == '}' || ch == ']') {
+          depth--;
+          buf.write(ch);
+          if (depth == 0) {
+            final text = buf.toString();
+            buf.clear();
+            inObject = false;
+            try {
+              yield jsonDecode(text);
+            } catch (_) {
+              // élément corrompu : on le saute, pas la liste entière
+            }
+          }
+        } else {
+          buf.write(ch);
+        }
+      }
+    }
+  }
+
+  Stream<StreamItem> _streamItems(String action, ContentType type) async* {
+    await for (final obj in _streamJsonArray('$_api&action=$action')) {
+      final item = _streamItemFromJson(obj, type);
+      if (item != null) yield item;
+    }
+  }
+
+  /// Versions streaming des listes de contenus — à privilégier pour la sync
+  /// des catalogues volumineux.
+  Stream<StreamItem> liveStreamItems() =>
+      _streamItems('get_live_streams', ContentType.live);
+
+  Stream<StreamItem> vodStreamItems() =>
+      _streamItems('get_vod_streams', ContentType.movie);
+
+  Stream<StreamItem> seriesStreamItems() =>
+      _streamItems('get_series', ContentType.series);
 
   Future<List<StreamItem>> liveStreams() async =>
       _streams(await _action('get_live_streams'), ContentType.live);

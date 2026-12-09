@@ -169,6 +169,60 @@ class AppDatabase {
         DateTime.now().millisecondsSinceEpoch.toString());
   }
 
+  // ---- Catalogue progressif (sync streaming) ------------------------------
+
+  /// Vide les contenus d'un type donné ('live'/'movie'/'series') — appelé une
+  /// seule fois au début de la sync streaming du type correspondant.
+  static Future<void> deleteStreamsOfType(int accountId, String type) async {
+    final db = await instance();
+    await db.transaction((txn) async {
+      await txn.delete('streams',
+          where: 'account_id = ? AND type = ?', whereArgs: [accountId, type]);
+      await txn.delete('categories',
+          where: 'account_id = ? AND type = ?', whereArgs: [accountId, type]);
+    });
+  }
+
+  /// Insère un lot de chaînes/films/séries sans toucher à l'existant —
+  /// la sync streaming l'appelle par lots de quelques centaines au fil du
+  /// téléchargement, la mémoire reste donc constante quelle que soit la
+  /// taille du catalogue.
+  static Future<void> insertStreamBatch(
+      int accountId, List<StreamItem> items) async {
+    if (items.isEmpty) return;
+    final db = await instance();
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final item in items) {
+        batch.insert('streams', item.toMap(accountId));
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  static Future<void> insertCategoriesBatch(
+      int accountId, List<Category> cats) async {
+    if (cats.isEmpty) return;
+    final db = await instance();
+    await db.transaction((txn) async {
+      final batch = txn.batch();
+      for (final c in cats) {
+        batch.insert('categories', {
+          'account_id': accountId,
+          'type': c.type.name,
+          'category_id': c.id,
+          'name': c.name,
+        });
+      }
+      await batch.commit(noResult: true);
+    });
+  }
+
+  static Future<void> markCatalogSynced(int accountId) async {
+    await setMeta('catalog_synced_$accountId',
+        DateTime.now().millisecondsSinceEpoch.toString());
+  }
+
   static Future<List<Category>> categories(
       int accountId, ContentType type) async {
     final db = await instance();

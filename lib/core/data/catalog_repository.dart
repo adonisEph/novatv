@@ -81,51 +81,83 @@ class CatalogRepository {
       // on laisse la suite décider — les endpoints contenus répondront ou non
     }
     final warnings = <String>[];
-    final categories = <Category>[];
-    final items = <StreamItem>[];
 
     var liveCount = 0, movieCount = 0, seriesCount = 0;
 
-    onProgress?.call('Chaînes en direct…');
-    try {
-      final cats = await client.liveCategories();
-      final streams = await client.liveStreams();
-      categories.addAll(cats);
-      items.addAll(streams);
-      liveCount = streams.length;
-    } catch (e) {
-      warnings.add('Live TV: $e');
+    // Sync streaming : les catalogues fournisseurs dépassent couramment
+    // 100 000 contenus (50-100 Mo de JSON par type). Les éléments sont insérés
+    // par lots au fil du téléchargement — la mémoire reste constante même sur
+    // une box TV à 1 Go de RAM. Le type n'est vidé qu'à l'arrivée du premier
+    // élément valide : un téléchargement vide ne détruit jamais l'existant.
+    Future<int> syncType(
+      String label,
+      ContentType type,
+      Future<List<Category>> Function() fetchCats,
+      Stream<StreamItem> Function() items,
+    ) async {
+      onProgress?.call(label);
+      final cats = await fetchCats();
+      final buf = <StreamItem>[];
+      var count = 0;
+      var cleared = false;
+      await for (final item in items()) {
+        if (!cleared) {
+          await AppDatabase.deleteStreamsOfType(account.id!, type.name);
+          await AppDatabase.insertCategoriesBatch(account.id!, cats);
+          cleared = true;
+        }
+        buf.add(item);
+        count++;
+        if (buf.length >= 400) {
+          await AppDatabase.insertStreamBatch(account.id!, buf);
+          buf.clear();
+          onProgress?.call('$label ($count)…');
+        }
+      }
+      if (buf.isNotEmpty) {
+        await AppDatabase.insertStreamBatch(account.id!, buf);
+      }
+      return count;
     }
 
-    onProgress?.call('Films…');
-    try {
-      final cats = await client.vodCategories();
-      final streams = await client.vodStreams();
-      categories.addAll(cats);
-      items.addAll(streams);
-      movieCount = streams.length;
-    } catch (e) {
-      warnings.add('Films: $e');
+    // Les trois types sont téléchargés en parallèle : les panels génèrent ces
+    // réponses très lentement (plusieurs minutes chacune) mais acceptent les
+    // requêtes concurrentes — la sync complète prend ainsi le temps du plus
+    // lent des trois au lieu de la somme.
+    Future<int> guard(String label, Future<int> future) async {
+      try {
+        return await future;
+      } catch (e) {
+        warnings.add('$label: $e');
+        return 0;
+      }
     }
 
-    onProgress?.call('Séries…');
-    try {
-      final cats = await client.seriesCategories();
-      final streams = await client.seriesList();
-      categories.addAll(cats);
-      items.addAll(streams);
-      seriesCount = streams.length;
-    } catch (e) {
-      warnings.add('Séries: $e');
-    }
+    final results = await Future.wait([
+      guard(
+          'Live TV',
+          syncType('Chaînes en direct…', ContentType.live,
+              client.liveCategories, client.liveStreamItems)),
+      guard(
+          'Films',
+          syncType('Films…', ContentType.movie, client.vodCategories,
+              client.vodStreamItems)),
+      guard(
+          'Séries',
+          syncType('Séries…', ContentType.series, client.seriesCategories,
+              client.seriesStreamItems)),
+    ]);
+    liveCount = results[0];
+    movieCount = results[1];
+    seriesCount = results[2];
 
-    if (items.isEmpty) {
+    if (liveCount + movieCount + seriesCount == 0) {
       throw XtreamConnectionException(
           'Aucun contenu récupéré — le serveur ne répond pas correctement');
     }
 
     onProgress?.call('Enregistrement local…');
-    await AppDatabase.replaceCatalog(account.id!, categories, items);
+    await AppDatabase.markCatalogSynced(account.id!);
 
     return CatalogSyncResult(
       liveCount: liveCount,

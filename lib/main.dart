@@ -14,7 +14,10 @@ void main() {
   WidgetsFlutterBinding.ensureInitialized();
   MediaKit.ensureInitialized();
   runZonedGuarded(() {
-    runApp(const DiagnosticBootstrap());
+    // Lancement direct : la trace de démarrage native (BootTracer, côté
+    // Kotlin) couvre le diagnostic passivement — le menu de diagnostic
+    // interactif de l'ère des crashs box n'est plus nécessaire.
+    runApp(const ProviderScope(child: NovaTvApp()));
   }, (error, stack) {
     DiagnosticLog.add('ERREUR ZONE: $error', isError: true);
   });

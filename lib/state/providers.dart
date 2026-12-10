@@ -310,6 +310,37 @@ final autoSyncProvider = FutureProvider<void>((ref) async {
     }
   }
   // Si le catalogue part en sync, la chaîne sync() déclenchera l'EPG elle-même.
+
+  // Synchronisation familiale : pull automatique throttlé des favoris et
+  // progressions faits sur les AUTRES appareils du foyer. Sans ça, un
+  // favori créé sur le téléphone n'arriverait sur la box que si James
+  // pensait au bouton « synchroniser maintenant » — exactement le genre
+  // de friction qu'on veut éliminer. 3 h de throttle : largement assez
+  // frais pour un usage familial, et ça ne coûte presque rien (deux
+  // petites requêtes au worker).
+  try {
+    final client = await SyncClient.instance();
+    if (client != null) {
+      final prefs = await SharedPreferences.getInstance();
+      final lastPull = prefs.getInt('family_last_pull_ms') ?? 0;
+      final agePull = DateTime.now().millisecondsSinceEpoch - lastPull;
+      const pullEveryMs = 3 * 3600 * 1000;
+      if (agePull > pullEveryMs) {
+        // Timestamp posé AVANT le pull : même si le réseau est en panne,
+        // on ne retentera pas à chaque démarrage en boucle.
+        await prefs.setInt(
+            'family_last_pull_ms', DateTime.now().millisecondsSinceEpoch);
+        // fire-and-forget — jamais de blocage de l'UI au démarrage
+        Future(() async {
+          try {
+            await ref.read(familySyncProvider.notifier).syncNow();
+          } catch (_) {}
+        });
+      }
+    }
+  } catch (_) {
+    // sync familiale best-effort — jamais au détriment du démarrage
+  }
 });
 
 // ---- Family sync (Cloudflare worker) --------------------------------------

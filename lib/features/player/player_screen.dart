@@ -154,8 +154,12 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       Timer(const Duration(seconds: 3), () {
         if (!mounted || _audioWarned || !_player.state.playing) return;
         final current = _player.state.tracks;
-        final hasAudio = current.audio.any((t) => t.id != 'no');
-        if (!hasAudio && current.video.any((t) => t.id != 'no')) {
+        // Les pseudo-pistes 'auto'/'no' sont toujours présentes dans la
+        // liste — seules les vraies pistes démuxées (ids numériques)
+        // comptent.
+        bool realTrack(t) => t.id != 'no' && t.id != 'auto';
+        final hasAudio = current.audio.any(realTrack);
+        if (!hasAudio && current.video.any(realTrack)) {
           _audioWarned = true;
           setState(() => _noAudioNotice = true);
           Timer(const Duration(seconds: 8), () {

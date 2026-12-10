@@ -349,9 +349,9 @@ class AppDatabase {
         [accountId]);
 
     const francophone = {'fr', 'be', 'ch', 'ca'};
-    final updates = <int, String>{};
+    final updates = <String, String>{};
     for (final r in streamRows) {
-      final sid = r['stream_id'] as int;
+      final sid = r['stream_id'] as String;
       final name = r['name'] as String;
       final nk = normalizeEpgName(name);
       final entries = index[nk];

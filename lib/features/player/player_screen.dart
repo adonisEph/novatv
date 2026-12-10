@@ -120,7 +120,11 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
           // court qu'en VOD : au zapping, un flux qui n'a pas démarré en 10 s
           // est presque toujours bloqué côté slot serveur (1 connexion max) —
           // mieux vaut retenter vite que patienter.
-          await platform.setProperty('cache-secs', '5');
+          // Zapping rapide : 5 s de buffer initial ajoutaient une latence
+          // perceptible à chaque ouverture de chaîne — 2 s suffisent à
+          // absorber la gigue normale d'internet, le cache continue de
+          // croître pendant la lecture.
+          await platform.setProperty('cache-secs', '2');
           await platform.setProperty('hr-seek', 'no');
           await platform.setProperty('network-timeout', '10');
         }
@@ -203,7 +207,7 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         _usedTsFallback &&
         account.type.name == 'xtream' &&
         item.directUrl == null) {
-      return repo.xtream.liveUrl(item.streamId, extension: 'ts');
+      return repo.xtream.liveUrl(item.streamId, extension: 'm3u8');
     }
     return repo.playableUrl(item);
   }

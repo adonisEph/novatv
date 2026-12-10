@@ -463,7 +463,7 @@ class XtreamClient {
 
   // ---- Stream URLs -------------------------------------------------------
 
-  String liveUrl(String streamId, {String extension = 'm3u8'}) =>
+  String liveUrl(String streamId, {String extension = 'ts'}) =>
       '$serverUrl/live/${Uri.encodeComponent(username)}/${Uri.encodeComponent(password)}/$streamId.$extension';
 
   String vodUrl(String streamId, {String extension = 'mp4'}) =>

@@ -10,10 +10,28 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/storage/database.dart';
 
+/// Jalon de démarrage côté Dart, écrit dans le MÊME fichier que la trace
+/// native BootTracer — l'ordre des lignes révèle exactement où un démarrage
+/// se fige, y compris avant la première frame (invisible côté natif).
+void bootMark(String label) {
+  try {
+    final f = File('/data/data/com.novatv.novatv/files/leo-boot.txt');
+    if (f.existsSync()) {
+      f.writeAsStringSync('dart: $label\n', mode: FileMode.append);
+    }
+  } catch (_) {
+    // diagnostic best-effort — ne jamais casser le démarrage pour ça
+  }
+}
+
 void main() {
+  bootMark('main démarré');
   WidgetsFlutterBinding.ensureInitialized();
+  bootMark('widgets binding initialisé');
   MediaKit.ensureInitialized();
+  bootMark('mediakit initialisé');
   runZonedGuarded(() {
+    bootMark('runApp appelé');
     // Lancement direct : la trace de démarrage native (BootTracer, côté
     // Kotlin) couvre le diagnostic passivement — le menu de diagnostic
     // interactif de l'ère des crashs box n'est plus nécessaire.

@@ -143,7 +143,7 @@ class CrashReportActivity : ComponentActivity() {
         var hbCount = 0
         var lastHb = ""
         for (line in trace.split('\n')) {
-            if (line.contains("heartbeat")) {
+            if (line.contains("heartbeat") || line.contains("watchdog")) {
                 hbCount++
                 lastHb = line.substringBefore(":").trim()
             } else if (line.isNotBlank()) {
@@ -151,7 +151,7 @@ class CrashReportActivity : ComponentActivity() {
             }
         }
         if (hbCount > 0) {
-            out.append("→ thread UI vivant ").append(lastHb)
+            out.append("→ activité jusqu'à ").append(lastHb)
                 .append(" (").append(hbCount).append(" heartbeats)\n")
         } else {
             out.append("→ AUCUN heartbeat : thread UI figé ou mort\n")

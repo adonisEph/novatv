@@ -58,9 +58,13 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
 
   StreamSubscription<String>? _errorSub;
   StreamSubscription<bool>? _playingSub;
+  StreamSubscription<Tracks>? _tracksSub;
+  bool _audioWarned = false;
+  bool _noAudioNotice = false;
   Timer? _progressTimer;
   Timer? _stallTimer;
   Timer? _retryTimer;
+  Timer? _startWatchdog;
 
   int _retryCount = 0;
   static const _maxRetries = 5;
@@ -140,9 +144,31 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
       _onStreamError(error);
     });
 
+    _tracksSub = _player.stream.tracks.listen((tracks) {
+      // Transparence audio — la réponse honnête au « certaines chaînes
+      // n'ont pas de son » de James : si le flux ne contient tout
+      // simplement aucune piste audio (ça existe, côté fournisseur), on
+      // le dit au lieu de laisser croire à un bug de l'app. Le délai
+      // laisse le temps au démuxeur de tout découvrir.
+      if (!mounted || _audioWarned) return;
+      Timer(const Duration(seconds: 3), () {
+        if (!mounted || _audioWarned || !_player.state.playing) return;
+        final current = _player.state.tracks;
+        final hasAudio = current.audio.any((t) => t.id != 'no');
+        if (!hasAudio && current.video.any((t) => t.id != 'no')) {
+          _audioWarned = true;
+          setState(() => _noAudioNotice = true);
+          Timer(const Duration(seconds: 8), () {
+            if (mounted) setState(() => _noAudioNotice = false);
+          });
+        }
+      });
+    });
+
     _playingSub = _player.stream.playing.listen((playing) {
       // Playback resumed — clear transient status and refund retry budget.
       if (playing && mounted && !_failed) {
+        _startWatchdog?.cancel();
         setState(() => _statusMessage = null);
         _retryCount = 0;
         // Dès que l'image tourne en direct, l'overlay s'efface tout seul.
@@ -232,6 +258,23 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
         await _player.seek(_resumePosition);
         _resumePosition = Duration.zero;
       }
+      // Chien de garde de démarrage — LE correctif des chaînes qui
+      // moulinent indéfiniment : mpv peut rester coincé à lire des
+      // en-têtes d'un flux mort sans jamais produire ni image NI erreur,
+      // et sans erreur aucune logique de retry ne se déclenchait. Si rien
+      // ne joue au bout de quelques secondes, on compte l'essai comme
+      // un échec et on enchaîne le cycle normal (fallback ts/m3u8 inclus).
+      _startWatchdog?.cancel();
+      final budget = isLive ? 8 : 14;
+      _startWatchdog = Timer(Duration(seconds: budget), () {
+        if (!mounted || _failed || _stallCheckRunning) return;
+        final playing = _player.state.playing;
+        final progressed =
+            _player.state.position > const Duration(seconds: 1);
+        if (!playing && !progressed) {
+          _scheduleReconnect();
+        }
+      });
     } catch (_) {
       _scheduleReconnect();
     }
@@ -332,8 +375,10 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _stallTimer?.cancel();
     _retryTimer?.cancel();
     _liveOverlayTimer?.cancel();
+    _startWatchdog?.cancel();
     _errorSub?.cancel();
     _playingSub?.cancel();
+    _tracksSub?.cancel();
     _saveProgress();
     _player.dispose();
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
@@ -353,11 +398,14 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
     _stallTimer?.cancel();
     _stallCheckRunning = false;
     _retryTimer?.cancel();
+    _startWatchdog?.cancel();
     setState(() {
       _item = list[_zapIndex];
       _retryCount = 0;
       _failed = false;
       _usedTsFallback = false;
+      _audioWarned = false;
+      _noAudioNotice = false;
       _statusMessage = 'Connexion au flux…';
       _liveOverlayVisible = true;
     });
@@ -539,6 +587,37 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                   ),
                 ),
               ),
+            if (_noAudioNotice)
+              Positioned(
+                bottom: 40,
+                left: 0,
+                right: 0,
+                child: Center(
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 14, vertical: 8),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.75),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.volume_off,
+                            color: Colors.white70, size: 16),
+                        SizedBox(width: 8),
+                        Flexible(
+                          child: Text(
+                            'Ce flux ne contient aucune piste audio — le silence vient du fournisseur, pas de l\'app',
+                            style:
+                                TextStyle(color: Colors.white, fontSize: 12),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             if (_failed)
               Center(
                 child: Container(
@@ -577,6 +656,18 @@ class _PlayerScreenState extends ConsumerState<PlayerScreen> {
                             icon: const Icon(Icons.refresh),
                             label: const Text('Réessayer'),
                           ),
+                          // Chaîne morte ? La télé normale passe à la
+                          // suivante — le bouton évite le détour par la
+                          // liste, exactement le réflexe qu'on a devant
+                          // une chaîne en panne.
+                          if (_canZap) ...[
+                            const SizedBox(width: 12),
+                            FilledButton.tonalIcon(
+                              onPressed: () => _zap(1),
+                              icon: const Icon(Icons.skip_next),
+                              label: const Text('Chaîne suivante'),
+                            ),
+                          ],
                         ],
                       ),
                     ],
@@ -636,23 +727,68 @@ class _OverlayProgram extends ConsumerWidget {
         currentProgramProvider((accountId: accountId, channelKey: key)));
     final p = program.asData?.value;
     if (p == null) return const SizedBox.shrink();
+    // Barre de progression temporelle du programme en cours — la demande
+    // de James : suivre un film/documentaire/match en direct, c'est savoir
+    // où on en est (début — fin — avancement), comme sur une vraie télé.
+    final now = DateTime.now();
+    final total = p.stop.difference(p.start).inSeconds;
+    final elapsed = now.difference(p.start).inSeconds;
+    final fraction = total > 0 ? (elapsed / total).clamp(0.0, 1.0) : 0.0;
+    final remaining = total > 0 ? (total - elapsed) ~/ 60 : 0;
+    String fmt(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(8),
       ),
-      child: Row(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(Icons.live_tv, color: Colors.white54, size: 16),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              p.title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white70, fontSize: 13),
-            ),
+          Row(
+            children: [
+              const Icon(Icons.live_tv, color: Colors.white54, size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  p.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Text(fmt(p.start),
+                  style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(3),
+                  child: LinearProgressIndicator(
+                    value: fraction,
+                    minHeight: 4,
+                    backgroundColor: Colors.white.withValues(alpha: 0.15),
+                    valueColor:
+                        const AlwaysStoppedAnimation(Colors.redAccent),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(fmt(p.stop),
+                  style: const TextStyle(color: Colors.white38, fontSize: 11)),
+              if (remaining > 0) ...[
+                const SizedBox(width: 8),
+                Text('reste ${remaining}min',
+                    style:
+                        const TextStyle(color: Colors.white54, fontSize: 11)),
+              ],
+            ],
           ),
         ],
       ),

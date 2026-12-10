@@ -272,32 +272,61 @@ class _ChannelListView extends ConsumerWidget {
       );
     }
 
-    return ListView.builder(
-      itemCount: visible.length,
-      itemBuilder: (context, index) {
-        final item = visible[index];
-        final isFav = favIds.contains(item.streamId);
-        return _ChannelTile(
-          item: item,
-          accountId: accountId,
-          isFavorite: isFav,
-          zapList: visible,
-          zapIndex: index,
+    // Grille de cartes responsive — la demande de James : les chaînes en
+    // cartes comme les films/séries, avec le programme en cours dessous.
+    // Colonnes selon la largeur : 2 sur téléphone portrait, davantage sur
+    // écrans larges et TV. Le ratio est calculé pour le contenu réel de la
+    // carte (logo 16/10 + 3 lignes de texte + barre de progression).
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width < 400
+            ? 2
+            : width < 640
+                ? 3
+                : width < 1000
+                    ? 4
+                    : width < 1400
+                        ? 5
+                        : 6;
+        return GridView.builder(
+          padding: const EdgeInsets.all(8),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisSpacing: 8,
+            crossAxisSpacing: 8,
+            childAspectRatio: 1.05,
+          ),
+          itemCount: visible.length,
+          itemBuilder: (context, index) {
+            final item = visible[index];
+            final isFav = favIds.contains(item.streamId);
+            return _ChannelCard(
+              item: item,
+              accountId: accountId,
+              isFavorite: isFav,
+              zapList: visible,
+              zapIndex: index,
+            );
+          },
         );
       },
     );
   }
 }
 
-/// Channel row with strong TV focus feedback (border + background flash).
-class _ChannelTile extends StatefulWidget {
+/// Carte chaîne — logo centré sur fond sombre, nom, programme en cours
+/// avec mini barre de progression temporelle, étoile favori. Le focus TV
+/// est très visible (bordure ambre + fond éclairé) — indispensable à la
+/// télécommande.
+class _ChannelCard extends StatefulWidget {
   final StreamItem item;
   final int accountId;
   final bool isFavorite;
   final List<StreamItem> zapList;
   final int zapIndex;
 
-  const _ChannelTile({
+  const _ChannelCard({
     required this.item,
     required this.accountId,
     required this.isFavorite,
@@ -306,10 +335,10 @@ class _ChannelTile extends StatefulWidget {
   });
 
   @override
-  State<_ChannelTile> createState() => _ChannelTileState();
+  State<_ChannelCard> createState() => _ChannelCardState();
 }
 
-class _ChannelTileState extends State<_ChannelTile> {
+class _ChannelCardState extends State<_ChannelCard> {
   bool _focused = false;
 
   @override
@@ -320,18 +349,18 @@ class _ChannelTileState extends State<_ChannelTile> {
     final accountId = widget.accountId;
     return Container(
       decoration: BoxDecoration(
-        border: Border(
-          left: BorderSide(
-            color: _focused ? scheme.primary : Colors.transparent,
-            width: 4,
-          ),
-        ),
         color: _focused
-            ? scheme.primary.withValues(alpha: 0.18)
-            : Colors.transparent,
+            ? scheme.primary.withValues(alpha: 0.22)
+            : LeoColors.surfaceHigh,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: _focused ? scheme.primary : Colors.transparent,
+          width: 2.5,
+        ),
       ),
       child: Consumer(
         builder: (context, ref, _) => InkWell(
+          borderRadius: BorderRadius.circular(10),
           onFocusChange: (f) => setState(() => _focused = f),
           onTap: () {
             context.push('/player',
@@ -343,64 +372,83 @@ class _ChannelTileState extends State<_ChannelTile> {
                 ));
           },
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            child: Row(
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 56,
-                  height: 38,
-                  decoration: BoxDecoration(
-                    color: LeoColors.surfaceHigh,
-                    borderRadius: BorderRadius.circular(6),
-                  ),
-                  padding: const EdgeInsets.all(3),
-                  child: item.logoUrl != null && item.logoUrl!.isNotEmpty
-                      ? CachedNetworkImage(
-                          cacheManager: LeoCacheManager.instance,
-                          imageUrl: item.logoUrl!,
-                          fit: BoxFit.contain,
-                          errorWidget: (_, __, ___) => const Icon(
-                              Icons.tv,
-                              color: Colors.white38,
-                              size: 20),
-                          placeholder: (_, __) => const Icon(Icons.tv,
-                              color: Colors.white24, size: 20),
-                        )
-                      : const Icon(Icons.tv, color: Colors.white38, size: 20),
-                ),
-                const SizedBox(width: 12),
+                // Zone logo avec l'étoile favori en surimpression — le
+                // ratio 16/10 épouse la forme naturelle des logos chaînes.
                 Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
+                  child: Stack(
                     children: [
-                      Text(
-                        item.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w500,
+                      Positioned.fill(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.35),
+                            borderRadius: BorderRadius.circular(7),
+                          ),
+                          padding: const EdgeInsets.all(8),
+                          child: item.logoUrl != null &&
+                                  item.logoUrl!.isNotEmpty
+                              ? CachedNetworkImage(
+                                  cacheManager: LeoCacheManager.instance,
+                                  imageUrl: item.logoUrl!,
+                                  fit: BoxFit.contain,
+                                  errorWidget: (_, __, ___) => const Icon(
+                                      Icons.tv,
+                                      color: Colors.white38,
+                                      size: 28),
+                                  placeholder: (_, __) => const Icon(
+                                      Icons.tv,
+                                      color: Colors.white24,
+                                      size: 28),
+                                )
+                              : const Center(
+                                  child: Icon(Icons.tv,
+                                      color: Colors.white38, size: 28)),
                         ),
                       ),
-                      _NowPlaying(accountId: accountId, item: item),
+                      Positioned(
+                        top: 0,
+                        right: 0,
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(20),
+                          onTap: () async {
+                            final added = await AppDatabase.toggleFavorite(
+                                accountId, ContentType.live, item.streamId);
+                            pushFavoriteIfSynced(accountId, ContentType.live,
+                                item.streamId, added);
+                            ref.invalidate(favoritesProvider((
+                              accountId: accountId,
+                              type: ContentType.live,
+                            )));
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.all(4),
+                            child: Icon(
+                              isFav ? Icons.star : Icons.star_border,
+                              color:
+                                  isFav ? LeoColors.amber : Colors.white38,
+                              size: 20,
+                            ),
+                          ),
+                        ),
+                      ),
                     ],
                   ),
                 ),
-                IconButton(
-                  visualDensity: VisualDensity.compact,
-                  icon: Icon(isFav ? Icons.star : Icons.star_border,
-                      color: isFav ? LeoColors.amber : Colors.white38,
-                      size: 22),
-                  onPressed: () async {
-                    final added = await AppDatabase.toggleFavorite(
-                        accountId, ContentType.live, item.streamId);
-                    pushFavoriteIfSynced(
-                        accountId, ContentType.live, item.streamId, added);
-                    ref.invalidate(favoritesProvider(
-                        (accountId: accountId, type: ContentType.live)));
-                  },
+                const SizedBox(height: 6),
+                Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
+                const SizedBox(height: 2),
+                _NowPlaying(accountId: accountId, item: item),
               ],
             ),
           ),
@@ -422,13 +470,56 @@ class _NowPlaying extends ConsumerWidget {
         currentProgramProvider((accountId: accountId, channelKey: key)));
     final p = program.asData?.value;
     if (p == null) {
-      return const SizedBox.shrink();
+      // Pas de programme connu — la ligne reste présente pour aligner les
+      // cartes entre elles, mais discrète.
+      return const Text(
+        '',
+        maxLines: 1,
+        style: TextStyle(fontSize: 11, color: Colors.white38),
+      );
     }
-    return Text(
-      p.title,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: const TextStyle(fontSize: 12, color: Colors.white54),
+    // Progression temporelle du programme en cours — l'info qu'on attend
+    // d'une vraie télé : où en est-on de ce film/match/documentaire.
+    final now = DateTime.now();
+    final total = p.stop.difference(p.start).inSeconds;
+    final elapsed = now.difference(p.start).inSeconds;
+    final fraction =
+        total > 0 ? (elapsed / total).clamp(0.0, 1.0) : 0.0;
+    String fmt(DateTime d) =>
+        '${d.hour.toString().padLeft(2, '0')}:${d.minute.toString().padLeft(2, '0')}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          p.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 11, color: Colors.white60),
+        ),
+        const SizedBox(height: 3),
+        Row(
+          children: [
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(2),
+                child: LinearProgressIndicator(
+                  value: fraction,
+                  minHeight: 3,
+                  backgroundColor: Colors.white.withValues(alpha: 0.12),
+                  valueColor:
+                      const AlwaysStoppedAnimation(LeoColors.amber),
+                ),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(
+              '${fmt(p.start)}-${fmt(p.stop)}',
+              style: const TextStyle(fontSize: 9, color: Colors.white38),
+            ),
+          ],
+        ),
+      ],
     );
   }
 }

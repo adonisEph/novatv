@@ -105,3 +105,13 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# Patch local de media_kit_libs_android_video : le chargement de libmpv ne
+# se fait plus dans un bloc static Java au moment de l'enregistrement du
+# plugin (thread principal, gel infini constaté sur box Allwinner) mais
+# côté Dart dans MediaKit.ensureInitialized — visible dans la trace de
+# démarrage et inoffensive sur les appareils sains (validé par lecture
+# effective sur émulateur).
+dependency_overrides:
+  media_kit_libs_android_video:
+    path: patches/media_kit_libs_android_video
